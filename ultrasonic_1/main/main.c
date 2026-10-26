@@ -8,7 +8,7 @@
 #define TRIG_GPIO GPIO_NUM_9
 #define ECHO_GPIO GPIO_NUM_8
 
-static float measure_distance_cm(void)
+static float measure_distance_m(void)
 {
     //10 us trigger pulse
     gpio_set_level(TRIG_GPIO, 0);
@@ -35,8 +35,8 @@ static float measure_distance_cm(void)
     int64_t pulse_duration_us = esp_timer_get_time() - start_time;
     //Speed of sound: 343 m/s = 0.0343 cm/us
     //Divide by 2: sound travels to object and back
-    float distance_cm = (pulse_duration_us*0.0343)/ 2.0;
-    return distance_cm;
+    float distance_m = (pulse_duration_us*0.000343)/ 2.0;
+    return distance_m;
 }
 
 void app_main(void)
@@ -62,11 +62,11 @@ void app_main(void)
     printf("HC-SR04 ultrasonic test started\n");
 
     while (1) {
-        float distance = measure_distance_cm();
+        float distance = measure_distance_m();
         if (distance < 0) {
             printf("No echo received\n");
         } else {
-            printf("DIST,%.2f\n", distance);
+            printf("DIST,%.3f\n", distance);
         }
         vTaskDelay(pdMS_TO_TICKS(500));
     }
