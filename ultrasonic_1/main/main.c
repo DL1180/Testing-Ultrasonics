@@ -68,6 +68,6 @@ void app_main(void)
         } else {
             printf("DIST,%.3f\n", distance);
         }
-        vTaskDelay(pdMS_TO_TICKS(500));
+        vTaskDelay(pdMS_TO_TICKS(100));
     }
 }
