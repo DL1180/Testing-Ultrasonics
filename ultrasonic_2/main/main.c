@@ -1,5 +1,5 @@
-
 #include <stdio.h>
+#include <stdint.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "driver/gpio.h"
@@ -14,9 +14,15 @@
 
 #define ECHO_TIMEOUT_US 30000
 #define SENSOR_DELAY_MS 65
+#define MIN_DISTANCE_M 0.02f
+#define MAX_DISTANCE_M 4.0f
 
 static float measure_distance_m(gpio_num_t trig, gpio_num_t echo)
 {
+    if (gpio_get_level(echo) != 0) {
+        return -1.0f;
+    }
+
     // 10 us trigger pulse
     gpio_set_level(trig, 0);
     esp_rom_delay_us(2);
@@ -48,6 +54,10 @@ static float measure_distance_m(gpio_num_t trig, gpio_num_t echo)
     // Divide by 2 for round-trip travel
     float distance_m = (pulse_duration_us * 0.000343f) / 2.0f;
 
+    if (distance_m < MIN_DISTANCE_M || distance_m > MAX_DISTANCE_M) {
+        return -1.0f;
+    }
+
     return distance_m;
 }
 
@@ -64,7 +74,10 @@ void app_main(void)
         .intr_type = GPIO_INTR_DISABLE
     };
 
-    gpio_config(&trig_config);
+    if (gpio_config(&trig_config) != ESP_OK) {
+        printf("TRIG configuration failed\n");
+        return;
+    }
 
     gpio_set_level(SENSOR1_TRIG_GPIO, 0);
     gpio_set_level(SENSOR2_TRIG_GPIO, 0);
@@ -80,7 +93,10 @@ void app_main(void)
         .intr_type = GPIO_INTR_DISABLE
     };
 
-    gpio_config(&echo_config);
+    if (gpio_config(&echo_config) != ESP_OK) {
+        printf("ECHO configuration failed\n");
+        return;
+    }
 
     printf("Two-sensor HC-SR04 test started\n");
 
@@ -92,7 +108,7 @@ void app_main(void)
             SENSOR1_ECHO_GPIO
         );
 
-        vTaskDelay(pdMS_TO_TICKS(SENSOR_DELAY_MS));
+        vTaskDelay(pdMS_TO_TICKS(SENSOR_DELAY_MS) + 1);
 
         // Measure Sensor 2
         float distance2 = measure_distance_m(
@@ -103,6 +119,6 @@ void app_main(void)
         // Send both distances in meters
         printf("DIST,%.3f,%.3f\n", distance1, distance2);
 
-        vTaskDelay(pdMS_TO_TICKS(SENSOR_DELAY_MS));
+        vTaskDelay(pdMS_TO_TICKS(SENSOR_DELAY_MS) + 1);
     }
 }
