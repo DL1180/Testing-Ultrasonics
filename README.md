@@ -137,7 +137,7 @@ Testing-Ultrasonics/
 | io_ultrasonic | Direct GPIO trigger, interrupt-timed echo, sequential ranging in meters, validity and age |
 | io_sabertooth | UART motor commands and feedback parsing |
 | drive_control | Convert requested linear/angular velocity to bounded left/right outputs; calibration in drive_config.h |
-| safety | Obstacle hysteresis, invalid measurement and communication timeout checks |
+| safety | Obstacle, invalid measurement and communication timeout checks |
 
 All five components compile into the **one root firmware**. Tests are small independent applications using the same hardware modules where applicable. Uploading a test replaces the application on the ESP32, not the source files. Upload the root application again after testing. old_code contains historical projects only; they are not compiled by the root build.
 
