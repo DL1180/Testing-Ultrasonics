@@ -117,8 +117,6 @@ Testing-Ultrasonics/
     drive_control/
     safety/
   tests/
-    uart_loopback/
-    uart_raw/
     sabertooth/
     motor_motion/
     multi_sensor/
@@ -143,7 +141,7 @@ Testing-Ultrasonics/
 | drive_control | Convert requested linear/angular velocity to bounded left/right outputs; calibration in drive_config.h |
 | safety | Obstacle, invalid measurement and communication timeout checks |
 
-All five components compile into the **one root firmware**. Tests are small independent applications using the same hardware modules where applicable. Uploading a test replaces the application on the ESP32, not the source files. Upload the root application again after testing. old_code contains historical projects only; they are not compiled by the root build.
+All five components compile into the **one root firmware**. Three standalone hardware projects remain. Use the two diagnostic projects only when stationary integration fails. The motor test remains separate. Uploading a test replaces the application on the ESP32, not the source files. Upload the root application again after testing. old_code contains historical projects only; they are not compiled by the root build.
 
 ## 4. Build and upload
 
@@ -162,7 +160,7 @@ pio device monitor --port "$PORT"
 - Close the monitor, Python reader and ROS serial node before uploading or opening another reader.
 - First build downloads the toolchain. Build success does not imply upload or hardware success.
 - Check the reported flash size against the Plus board. The root console is disabled intentionally; application telemetry is sent directly over USB.
-- Each test has its own platformio.ini. Run the same commands from that test directory, or use `pio run -d tests/<name>` from the root.
+- Each standalone hardware test has its own platformio.ini. Run the same commands from that test directory, or use `pio run -d tests/<name>` from the root.
 
 ## 5. Hardware and wiring
 
@@ -196,75 +194,53 @@ Reference: https://www.dimensionengineering.com/datasheets/Sabertooth2x32.pdf
 
 A1/A2 are active-low stop inputs with internal pulldowns in this mode. Leave the hardware protection active for stationary testing. Do not bypass it to make the motors move. Have an independent stop circuit designed and validated before motion. In DEScribe download settings, verify Serial and USB: 9600 baud, 8N1, addresses 1 and 2, 0.25 s serial timeout, no inversion or line sharing. Upload only verified changes and read them back. Verify battery chemistry, BMS series and regenerative current rating, voltage limits, current limits, fusing and motor ratings. Do not use the observed 64 A peak setting as an assumed safe motor current. P1/P2 not used for mechanical brakes. USB diagnostics can work even when S1/S2 do not; battery supply is required for the normal powered bench test. Disconnect motors before testing.
 
-## 6. ESP32 test plan
+## 6. ESP32 test plan — four stages
 
-### Run in this order
-
-| Order | Test | Why / prerequisite |
+| Stage | Required checks | What to run |
 |---|---|---|
-| 1 | Host drive and safety unit tests | No hardware needed. Catch logic errors first. |
-| 2 | Electrical checks | Verify power, wiring and independent protection. |
-| 3 | Raw UART (A) | Verify Sabertooth replies. If it fails, run loopback (B). |
-| 4 | Feedback (C) | Verify parsed values. Requires working UART. |
-| 5 | Ultrasonic (D) | Verify all installed sensors. Can run in parallel with A–C. |
-| 6 | Root firmware + stationary USB test | Verify command reception and timeout. Motors disconnected. |
-| 7 | Motor motion (E) | Identify channels and polarity. Requires verified hardware protection and feedback. |
-| 8 | Calibration | Measure actual geometry, speed and stopping behavior. |
-| 9 | Root firmware integration | Re-upload root code; verify fault behavior and guarded movement. |
-| 10 | ROS integration | Verify the Pi bridge and navigation. |
+| 1. Software | Drive and safety math; compile | `python3 tests/run_unit_tests.py`, then `pio run` |
+| 2. Stationary hardware | Electrical checks, sensors, driver feedback, USB commands | Root firmware and `tests/test_usb.py` |
+| 3. Motor calibration | Channel, polarity, wheel track, speed and physical stopping | `tests/motor_motion`, supervised measurements |
+| 4. Integration | Guarded movement, fault handling, ROS | Root firmware and verified Pi bridge |
 
-Stop at failed prerequisites. Do not use a failed test as a reason to disable protection. Host tests and stationary diagnostics do not certify the wheelchair for occupied use. See section 8 for software test commands.
+Run stages in order. If a prerequisite fails, stop and diagnose it. Do not bypass protection. No need to flash separate sensor or driver diagnostics if all stationary checks pass.
 
-### What is ready?
-
-| Test | Location | When to run |
-|---|---|---|
-| UART loopback | tests/uart_loopback | Optional fault isolation if driver communication fails |
-| Raw Sabertooth reply | tests/uart_raw | Required until the previous no-response issue is resolved |
-| Driver feedback | tests/sabertooth | Required before motor tests |
-| Ultrasonic sensors | tests/multi_sensor | Required for each installed sensor |
-| Motor movement/polarity | tests/motor_motion | Required for calibration, after hardware safety verification |
-| USB/ROS, integrated motor and safety tests | Root application | Required after individual tests |
-| Host drive and safety unit tests | tests/run_unit_tests.py | Run first; no hardware |
-| Stationary USB test | tests/test_usb.py | Run on root firmware before powered integration |
-
-Five standalone test programs are written, not yet verified by compiling or running them. Do not mark a test passed merely because its code exists.
-
-### Test A — Raw Sabertooth communication
-
-**Purpose:** Determine whether the ESP32 can receive a response from the motor driver. Previously, zero received bytes were reported. This must be resolved before relying on driver feedback.
-
-**Setup:** Motors disconnected, driver powered in its verified stationary configuration, common ground and safe signal voltage translation. TX GPIO43 to S1, RX GPIO44 from S2.
+### Stage 1 — Software (no hardware)
 
 ```bash
-cd ~/Testing-Ultrasonics/tests/uart_raw
+cd ~/Testing-Ultrasonics
+sudo apt install build-essential
+python3 tests/run_unit_tests.py
 pio run
+```
+
+The host test runs both drive and safety checks. It uses temporary calibration values. It does not change firmware configuration. Expect PASS drive, PASS safety, and a successful ESP32 build.
+
+### Stage 2 — Stationary hardware
+
+Complete electrical checks in section 5. Keep motors physically disconnected and commissioning flags disabled. Power logic and driver only as needed under verified stationary conditions. Set the sensor count in main/config.h. Upload the root firmware:
+
+```bash
+cd ~/Testing-Ultrasonics
 pio run -t upload --upload-port "$PORT"
 pio device monitor --port "$PORT"
 ```
 
-The test sends the battery query `M1: getb\r\n` and prints TX byte count, RX byte count and raw response/hex. Example: `TX=10 RX=0` indicates nothing received within the read window, not a battery voltage of zero. Record actual raw response; verify it against the manufacturer's protocol. If RX remains zero, check power, serial settings, S1/S2 wiring and signal levels. Run Test B to isolate the ESP32 UART.
+Check DIST: correct sensor count, order, distances in meters, known targets, no crosstalk, invalid readings and update latency. Four sensors refresh sequentially (about 3.85 fresh readings/s per channel maximum). Check STATUS: feedback mask 31 after startup, voltage/current/temperature consistent with reference measurements; inspect faults. See section 9 for record layout. Initial timeout and inhibit flags are expected without commands.
 
-### Test B — UART loopback (only if needed)
+Close the monitor. Run the stationary USB test (see section 8). It verifies command reception, invalid packets, timeout and disabled reset without ROS. If DIST, driver feedback and USB checks pass, skip the diagnostic projects below.
 
-**Purpose:** Separate an ESP32 UART fault from a Sabertooth or wiring fault.
+### Optional diagnostics — only if stage 2 fails
 
-**Setup:** Disconnect Sabertooth and motor supply; ESP32 USB-powered only. Temporarily jumper D6 (GPIO43 TX) to D7 (GPIO44 RX). Remove jumper after test and before reconnecting the driver.
+**Sabertooth diagnostic:** one project, three modes. Edit `tests/sabertooth/main/diagnostic_config.h` before compiling.
 
-```bash
-cd ~/Testing-Ultrasonics/tests/uart_loopback
-pio run
-pio run -t upload --upload-port "$PORT"
-pio device monitor --port "$PORT"
-```
+| Mode | Setting | Purpose |
+|---|---|---|
+| Parsed feedback (default) | 0 | Check battery voltage, current and temperatures using the production driver |
+| Raw UART | 1 | Inspect battery query reply and hex bytes if parsed values are missing |
+| Loopback | 2 | Isolate ESP32 UART hardware if raw mode receives no reply |
 
-Expected: TX and RX counts match, the received bytes match LOOPBACK, and PASS is printed. A passing loopback does not establish that the driver responds.
-
-### Test C — Sabertooth parsed feedback
-
-**Purpose:** Verify the parser used by the final firmware, not merely raw UART bytes. The current autonomous application requires all five feedback readings to be valid for movement permission.
-
-**Setup:** Restore verified stationary driver wiring; motors disconnected.
+For modes 0 and 1 keep motors disconnected. Verify driver power, S1/S2 wiring and level translation. Mode 2 requires the driver and motor supply disconnected; jumper D6/GPIO43 to D7/GPIO44 on the USB-powered ESP32 only. Remove the jumper before reconnecting the driver.
 
 ```bash
 cd ~/Testing-Ultrasonics/tests/sabertooth
@@ -273,19 +249,12 @@ pio run -t upload --upload-port "$PORT"
 pio device monitor --port "$PORT"
 ```
 
-Expected output format (example only):
+Mode 0: expect five valid values instead of NA. Compare to DEScribe/reference instruments.
+Mode 1: sends M1 battery query. RX=0 means no reply; save any raw bytes.
+Mode 2: expect matching transmitted/received bytes and PASS. A pass does not verify the driver.
+Restore mode 0 after diagnosis. Independent stop and driver timeout require separate physical validation.
 
-```text
-Battery V=24.5 M1 A=0.0 M2 A=0.0 M1 C=25.0 M2 C=25.0
-```
-
-Compare actual voltage, current and temperature to DEScribe or suitable reference instruments. NA means unavailable, not zero. Record voltage, both currents, both temperatures and any missing readings. If raw replies work but parsed readings are NA, save raw text/hex for parser diagnosis. Verify independent hardware stop and driver timeout using suitable test equipment before progressing; this printout alone does not prove stopping works.
-
-### Test D — All ultrasonic sensors
-
-**Purpose:** Verify each sensor's wiring, distance accuracy, order, crosstalk, update timing and invalid-reading handling before integrating motor output.
-
-Set `INSTALLED_SENSORS` in `main/config.h` to the physically installed count (1–4). The test and root firmware share this setting.
+**Ultrasonic diagnostic:** use only if DIST readings fail in root firmware. It uses the same sensor count and GPIO assignments.
 
 ```bash
 cd ~/Testing-Ultrasonics/tests/multi_sensor
@@ -294,13 +263,13 @@ pio run -t upload --upload-port "$PORT"
 pio device monitor --port "$PORT"
 ```
 
-Expected for two sensors: `DIST,0.350,0.620`. For four sensors: `DIST,0.350,0.620,1.250,0.850`. All distances are meters; invalid/no echo is -1.000. Move a flat target to known distances, one sensor at a time; compare with a ruler and check other columns for interference. With motor power disconnected, safely power down before changing sensor wiring and then test missing-sensor handling. Record error, ordering, coverage and update latency. Four sensors trigger sequentially at least 65 ms apart (about 3.85 fresh readings/s per sensor maximum); test print rate is about 6.7 Hz and may repeat readings. Invalid readings must not be treated as clear space.
+Compare known targets against each DIST column. Check sensor order, interference and invalid/no-echo output (-1.000). Power down before changing wiring. If this test passes but root telemetry fails, investigate integration/USB.
 
-### Test E — Independent motor movement and polarity
+### Stage 3 — Motor movement and calibration
 
-**Purpose:** Identify physical motor channels and forward direction before involving ROS or obstacle logic. The test is not an autonomous driving program and does not establish steady-state speed calibration.
+Use the separate motor test to identify actual motor channels and forward polarity. This avoids involving ROS or obstacle logic. It is not a steady-speed calibration test.
 
-**Prerequisites:** Qualified supervision, securely lifted drive wheels, no occupant, verified electrical configuration, independent hardware stop and validated driver timeout. Driver feedback must be valid. Do not bypass interlocks. The test starts inhibited with `BENCH_MOTION_VERIFIED=0` in its main.c; this is a commissioning declaration, not a workaround for failed tests.
+Prerequisites: qualified supervision, securely lifted drive wheels, no occupant, verified independent stop, driver timeout and valid feedback. Default build is inhibited (BENCH_MOTION_VERIFIED=0). Do not bypass failed prerequisites.
 
 ```bash
 cd ~/Testing-Ultrasonics/tests/motor_motion
@@ -309,9 +278,11 @@ pio run -t upload --upload-port "$PORT"
 pio device monitor --port "$PORT"
 ```
 
-The test prints its command menu and accepts explicit single-character requests. It does not automatically cycle or run on boot. Commands: a arms one request for up to one second; 1/2 request M1 positive/negative, 3/4 request M2 positive/negative, x requests stop. The pulse is nominally 300 ms at limited output. A hardware timeout remains necessary in case firmware hangs. The serial stop is not a replacement for independent protection. The motion path is available only after bench commissioning; default build does not move.
+The menu accepts explicit single-character requests. a arms one request for up to one second; 1/2 select M1 positive/negative; 3/4 select M2 positive/negative; x stops. The commissioned test issues a limited nominal 300 ms pulse. No automatic movement. Independent protection is required even during this test. Record channel and polarity. Measure wheel geometry, representative speed and stopping distance separately (section 7).
 
-Record which physical wheel corresponds to M1/M2 and which polarity corresponds to forward rotation. A short unloaded pulse is insufficient to determine a steady wheel speed, loaded performance or stopping distance.
+### Stage 4 — Final integration
+
+Re-upload the root firmware. Follow section 8 for guarded movement and failure checks. Verify ROS last. A successful software or stationary test does not establish physical stopping performance or suitability for occupied use.
 
 ## 7. Calibration
 
@@ -331,7 +302,7 @@ Wheel speed is open loop without encoders. Separate supervised speed and stoppin
 
 ## 8. Final firmware and integration tests
 
-After standalone tests, return to the root and upload the single integrated firmware:
+Use the root firmware for stationary checks and re-upload it after any standalone diagnostics or motor tests:
 
 ```bash
 cd ~/Testing-Ultrasonics
@@ -352,7 +323,7 @@ Exit with Ctrl+C. The reader never sends motor commands. Close it before the ROS
 
 ### Integration verification matrix
 
-Start with motor power disconnected. Run the USB test first. Then use the verified Pi bridge. Only progress to guarded powered testing after hardware commissioning.
+Start with motor power disconnected. Run the USB test during stage 2. Then use the verified Pi bridge. Only progress to guarded powered testing after hardware commissioning.
 
 | Test | Expected / pass condition |
 |---|---|
@@ -419,7 +390,7 @@ ROS publisher compatibility: if it already filters DIST lines, the only sensor p
 | Permission denied | dialout group and new login |
 | Port busy | Close monitor, Python reader, ROS bridge; sudo fuser -v "$PORT" |
 | Stale build configuration | Back up local changes; try pio run -t clean, then rebuild; verify generated sdkconfig and flash settings |
-| No Sabertooth response | Test A, then B; verify wiring, voltages, driver settings |
+| No Sabertooth response | Sabertooth diagnostic mode 1, then mode 2 if needed; verify wiring, voltages, driver settings |
 | Raw response but NA feedback | Save raw bytes; check response format against parser |
 | DIST invalid | Check count, sensor power, ECHO divider, target range and sensor interference |
 | Motors do not move | Default inhibition is intentional; inspect feedback, calibration and safety status; do not bypass protection |

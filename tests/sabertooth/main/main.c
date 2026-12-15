@@ -1,3 +1,7 @@
+#include "diagnostic_config.h"
+
+#if SABERTOOTH_DIAGNOSTIC == 0
+
 #include <stdio.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -32,3 +36,49 @@ void app_main(void)
         vTaskDelay(1);
     }
 }
+
+#elif SABERTOOTH_DIAGNOSTIC == 1 || SABERTOOTH_DIAGNOSTIC == 2
+#include <stdio.h>
+#include <string.h>
+#include "driver/uart.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+// Raw and loopback are isolated stationary diagnostics. Never use loopback
+// with a connected motor driver. Keep motor power disconnected for raw mode.
+void app_main(void)
+{
+    const uart_config_t cfg = {
+        .baud_rate=9600,.data_bits=UART_DATA_8_BITS,
+        .parity=UART_PARITY_DISABLE,.stop_bits=UART_STOP_BITS_1,
+        .flow_ctrl=UART_HW_FLOWCTRL_DISABLE,.source_clk=UART_SCLK_DEFAULT
+    };
+    ESP_ERROR_CHECK(uart_param_config(UART_NUM_1,&cfg));
+    ESP_ERROR_CHECK(uart_set_pin(UART_NUM_1,43,44,UART_PIN_NO_CHANGE,UART_PIN_NO_CHANGE));
+    ESP_ERROR_CHECK(uart_driver_install(UART_NUM_1,256,0,0,NULL,0));
+#if SABERTOOTH_DIAGNOSTIC == 1
+    const char q[]="M1: getb\r\n";
+#else
+    const char q[]="LOOPBACK\r\n";
+#endif
+    uint8_t buf[128];
+    while (1) {
+        ESP_ERROR_CHECK(uart_flush_input(UART_NUM_1));
+        int tx=uart_write_bytes(UART_NUM_1,q,sizeof(q)-1);
+        int n=uart_read_bytes(UART_NUM_1,buf,sizeof(buf),pdMS_TO_TICKS(200));
+        printf("TX=%d RX=%d ",tx,n);
+        if(n>0) {
+            fwrite(buf,1,n,stdout);
+            printf(" HEX:");
+            for(int i=0;i<n;i++) printf(" %02X",(unsigned)buf[i]);
+        }
+#if SABERTOOTH_DIAGNOSTIC == 2
+        printf(" %s",n==(int)(sizeof(q)-1) && !memcmp(buf,q,sizeof(q)-1)?"PASS":"FAIL");
+#endif
+        printf("\n");
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
+}
+#else
+#error "Choose SABERTOOTH_DIAGNOSTIC 0, 1 or 2"
+#endif
