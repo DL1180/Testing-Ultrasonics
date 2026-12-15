@@ -1,4 +1,4 @@
-"""Read-only USB telemetry for the backup firmware; never sends motor commands."""
+"""Read-only USB telemetry for the autonomous firmware; never sends motor commands."""
 import struct
 import sys
 import serial

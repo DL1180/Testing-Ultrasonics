@@ -25,7 +25,7 @@ void app_main(void)
     while (1) {
         int64_t now=esp_timer_get_time();
         unsigned char c;
-        if (now>=end) a=b=0;
+        if (now>=end || io_sabertooth_get().valid_mask!=31) { if (a || b) next=0; a=b=0; }
         if (usb_serial_jtag_read_bytes(&c,1,0)==1) {
             if (c=='x') { a=b=0; armed=false; next=0; }
             else if (c=='a' && !a && !b && !fault) { armed=true; end=now+1000000; }

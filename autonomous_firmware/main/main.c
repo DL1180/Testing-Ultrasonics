@@ -49,7 +49,7 @@ void app_main(void)
         bool enabled = latest.flags & CMD_ENABLE_MOTORS;
         bool reset = latest.flags & CMD_RESET_STOP;
         bool zero = latest.linear_mmps == 0 && latest.angular_milliradps == 0;
-        if (stop || !healthy || !enabled || reset) {
+        if (!healthy || stop || (fresh && (!enabled || reset))) {
             latched = true;
             reset_seen = false;
         }
@@ -61,12 +61,16 @@ void app_main(void)
             latched = false;
             reset_seen = false;
         }
+        if (fresh && reset_seen && !(reset && !enabled && zero) &&
+            !(enabled && !reset && zero && !stop))
+            reset_seen = false;
+        bool was_moving = m1 != 0 || m2 != 0;
         m1 = m2 = 0;
         if (healthy && enabled && !reset && !latched)
             drive_calculate(latest.linear_mmps, latest.angular_milliradps, &m1, &m2);
 
         int64_t now = esp_timer_get_time();
-        if (now >= next_motor || stop) {
+        if (now >= next_motor || stop || (was_moving && !m1 && !m2)) {
             if (motor_ok && io_sabertooth_set_motors(m1, m2) != ESP_OK) {
                 motor_ok = false;
                 latched = true;
