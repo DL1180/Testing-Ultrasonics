@@ -111,3 +111,6 @@ Frame AA TYPE LENGTH PAYLOAD XOR (XOR of all preceding bytes). Little endian. Co
 
 ## Remaining commissioning gates
 Resolve UART feedback, validate actual sensor count/positions, verify driver timeout and independent stop, calibrate wheel track/speed/signs, confirm braking and power-loss behavior, validate ROS command/telemetry integration. The drive module is retained for later controlled motion integration, not enabled by changing a single flag. No occupied operation until qualified system safety review and validation. No hardware or PlatformIO build validation has been performed on this revision.
+
+## Autonomous integration candidate
+See [autonomous_firmware/README.md](autonomous_firmware/README.md) for the fixed autonomous application, measured calibration requirements, and the separate motor pulse test. The original backup_firmware remains stationary.
