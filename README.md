@@ -97,3 +97,9 @@ A1/A2 are active-low stop inputs with internal pulldowns in this mode. Leave the
 
 ## Layout
 Build the root project for the final firmware. components/ are shared source modules, not separate applications. tests/ contains only targeted diagnostics. tools/read_status.py is a read-only USB telemetry reader. The independent stop and driver timeout remain mandatory; default configuration inhibits motion.
+
+## Historical code
+`old_code/ultrasonic_1` and `old_code/ultrasonic_2` preserve the original sensor projects. They are not part of the root firmware build.
+
+## ROS 2 integration boundary
+The ESP32 uses native USB Serial/JTAG and the existing binary command/status protocol, not native ROS topics or micro-ROS. The Raspberry Pi requires a bridge that subscribes to navigation velocity commands, converts m/s and rad/s to signed mm/s and mrad/s, handles explicit enable/reset and timeouts, and decodes status into ROS messages. This repository does not verify the Pi bridge or provide wheel encoder odometry. Sabertooth output is open loop. Do not assume compatibility with older CSV ultrasonic publishers or different packet layouts.
