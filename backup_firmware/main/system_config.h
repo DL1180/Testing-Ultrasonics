@@ -1,0 +1,3 @@
+#pragma once
+#define INSTALLED_SENSORS 2
+#define HARDWARE_COMMISSIONED 0

@@ -1,3 +1,9 @@
 build/
 .vscode/
 *.log
+
+.pio/
+sdkconfig.seeed_xiao_esp32s3*
+*.bak
+.venv/
+__pycache__/

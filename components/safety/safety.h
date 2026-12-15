@@ -15,4 +15,4 @@
 #define SAFETY_INHIBITED (1U << 6)
 
 uint8_t safety_check(const ultrasonic_reading_t readings[ULTRASONIC_SENSOR_COUNT],
-                     bool stop_input, bool timeout, bool mode_valid);
+                     unsigned count, bool timeout, bool mode_valid);

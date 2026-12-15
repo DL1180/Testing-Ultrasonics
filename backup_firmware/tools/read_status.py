@@ -29,7 +29,7 @@ def main():
             sensors = " ".join(
                 f"US{i+1}={distance / 1000:.3f} m" if distance != 65535
                 else f"US{i+1}=INVALID"
-                for i, distance in enumerate(fields[5:7])
+                for i, distance in enumerate(fields[5:9])
             )
             labels = ("battery V", "M1 A", "M2 A", "M1 C", "M2 C")
             feedback = " ".join(
@@ -38,7 +38,7 @@ def main():
                 for i, label in enumerate(labels)
             )
             print(f"{sensors} | {feedback} | safety=0x{fields[2]:02x} "
-                  f"fault=0x{fields[3]:02x} | physical controls unconfigured",
+                  f"fault=0x{fields[3]:02x} | stationary commissioning",
                   flush=True)
 
 if __name__ == "__main__":

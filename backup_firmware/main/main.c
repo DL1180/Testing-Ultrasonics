@@ -11,13 +11,14 @@
 
 // Safety controls are not wired or validated. Development only.
 // There is deliberately NO motor-unlock route in this application.
-#define PHYSICAL_STOP_UNVERIFIED 1
+#include "system_config.h"
+_Static_assert(INSTALLED_SENSORS >= 1 && INSTALLED_SENSORS <= ULTRASONIC_SENSOR_COUNT, "Invalid sensor count");
 #define AUTO_MODE 2
 
 void app_main(void)
 {
     bool motor_ok = io_sabertooth_init() == ESP_OK;
-    bool us_ok = io_ultrasonic_init(2) == ESP_OK;
+    bool us_ok = io_ultrasonic_init(INSTALLED_SENSORS) == ESP_OK;
     ESP_ERROR_CHECK(comms_init());
     ESP_ERROR_CHECK(comms_set_timeout(250));
 
@@ -34,11 +35,11 @@ void app_main(void)
         if (us_ok) io_ultrasonic_update();
         us_ok = io_ultrasonic_is_ready();
         ultrasonic_reading_t us[ULTRASONIC_SENSOR_COUNT] = {0};
-        for (unsigned i = 0; i < ULTRASONIC_SENSOR_COUNT; ++i)
+        for (unsigned i = 0; i < INSTALLED_SENSORS; ++i)
             io_ultrasonic_get(i, &us[i]);
 
         bool timeout = comms_is_timed_out();
-        uint8_t flags = safety_check(us, PHYSICAL_STOP_UNVERIFIED,
+        uint8_t flags = safety_check(us, INSTALLED_SENSORS,
                                      timeout, latest.mode == AUTO_MODE);
         if (stop || flags || !motor_ok || !us_ok || !drive_control_ready())
             latched = true;
@@ -71,6 +72,9 @@ void app_main(void)
             sabertooth_readings_t feedback =
                 motor_ok ? io_sabertooth_get() : (sabertooth_readings_t){0};
             s.saber_valid = feedback.valid_mask;
+            if ((feedback.valid_mask & 1) && feedback.value[0] >= 0 && feedback.value[0] <= 655)
+                s.drive_mv = (uint16_t)(feedback.value[0] * 100);
+            if (feedback.valid_mask != 31) s.fault_flags |= 8;
             for (unsigned i = 0; i < 5; ++i)
                 s.saber_value[i] = feedback.value[i];
             (void)comms_send_full_status(&s);
