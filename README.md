@@ -144,17 +144,26 @@ Check the actual ON marking. Set with motor power disconnected.
 
 Switch 6 OFF means A1/A2 are active-low stop inputs. Floating inputs inhibit their motor channels. A verified independent stop circuit must control these inputs for powered testing. Do not jumper them permanently or switch off protection to get movement. No mechanical brake control is implemented in this firmware.
 
-### DEScribe — check once, not before every test
+### DEScribe — already configured
 
-DEScribe is the manufacturer's Windows configuration tool. With motors disconnected, connect the Sabertooth's own USB port. Select Sabertooth 2x32 and download its existing settings. Save a copy before changing anything.
+We previously configured the Sabertooth using DEScribe. You do **not** need to configure it again before each test or when switching to the final firmware.
 
-In Serial and USB, verify:
-- Baud rate: 9600.
-- Plain-text motor addresses: 1 and 2; packet address: 128; no forced alternate address.
-- Serial timeout: proposed 0.25 s, not Infinity. Confirm actual stopping on loss of commands.
-- Line sharing off; no incompatible signal inversion. Command sets must permit legacy packets and plain text. Avoid unaccounted exponential maps.
+These are the last recorded settings (December 15, 2026), provided for reference:
 
-Verify battery chemistry, voltage/current limits and ramp/braking settings for the actual hardware. Do not use the driver's peak current rating as a motor current setting. Upload only approved settings, then download again to confirm. Disconnect DEScribe before running motion commands. The DIP mode stays the same.
+| Setting | Recorded value |
+|---|---|
+| Baud rate | 9600 |
+| Serial timeout | 0.25 s (250 ms) |
+| Plain-text motor addresses | M1 = 1, M2 = 2 |
+| Line sharing | Disabled |
+| Signal inversion | Disabled |
+| Operating mode | Packet / Plain Text Serial |
+| DIP switches 1–6 | OFF, OFF, OFF, ON, ON, OFF |
+| Standard packet address used by firmware | 128 |
+
+DEScribe also reported 27.1 V during a previous powered check. That was a measurement, not a voltage setting.
+
+Only reopen DEScribe if communication fails, settings were changed, or the driver was replaced. The above values are from the previous configuration session, not a new readback of the physical driver. The exact saved battery/current limits and ramp/braking settings are not documented here. Confirm them against the actual batteries and motors before powered motion. Confirm the driver really stops on loss of serial commands. Do not reset the driver or change the DIP switches just to run a different ESP32 program.
 
 Reference: [Sabertooth 2x32 manual](https://www.dimensionengineering.com/datasheets/Sabertooth2x32.pdf), pp. 22–27 and 42–43 (serial mode, feedback, packets and DEScribe). [Seeed XIAO documentation](https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/).
 
@@ -229,11 +238,20 @@ pio device monitor --port "$PORT"
 
 Compare readings with known distances and check column order. Power down before changing sensor wiring. Reflash the root firmware after any optional test and repeat stationary checks.
 
-## 4. Motor test and calibration
+## 4. Once the motors are connected
 
-This is separate because we need actual motor channel assignments and polarity before ROS can control the wheelchair.
+Do this after the stationary tests pass. The purpose is to identify the motor channels and forward direction without needing ROS.
 
-**Before any powered motion:** qualified supervision, securely elevated drive wheels, no occupant, verified independent stop, driver timeout, valid feedback and safe power/holding arrangements. If these are absent, do not proceed. The default test build cannot move.
+### Before applying motor power
+
+1. Isolate battery power. Connect each brushed motor to its own Sabertooth output pair (M1A/M1B and M2A/M2B) according to the verified wiring plan. Record which wheel is connected to each channel.
+2. Securely raise the drive wheels. Keep the wheelchair unoccupied and clear of people.
+3. Confirm the independent stop circuit, driver timeout, motor ratings, battery protection and braking/holding arrangements with the responsible qualified team member. If any are missing, stop here. A zero motor command is not a holding brake.
+4. Leave the Sabertooth DIP switches and DEScribe settings unchanged. The motor test uses the same serial settings as the feedback test.
+
+### Flash the motor test
+
+With motor power isolated, close the previous monitor. Run:
 
 ```bash
 cd ~/Testing-Ultrasonics/tests/motor_motion
@@ -242,18 +260,26 @@ pio run -t upload --upload-port "$PORT"
 pio device monitor --port "$PORT"
 ```
 
-The bench test accepts single characters. It starts with zero output. The menu is sent once at startup; if missed, reset with motors disconnected. BENCH_MOTION_VERIFIED in the test main.c is a commissioning declaration, default 0. Only the responsible qualified team member can approve a commissioned build. Recompile and flash after any approved configuration change.
+This loads the bench test, not the autonomous firmware. The default BENCH_MOTION_VERIFIED=0 in tests/motor_motion/main/main.c keeps motion disabled. The qualified team member must approve the bench configuration after verifying the prerequisites. Rebuild and flash after any approved edit. Never use the flag to work around a failed safety check.
+
+### First movement — approved lifted-wheel bench test only
+
+The test accepts single characters in the serial monitor. It starts at zero. The menu is printed once on startup. If missed, isolate motor power before resetting the ESP32.
 
 | Key | Meaning |
 |---|---|
 | a | Arm a single request for one second |
 | 1 / 2 | M1 positive / negative |
 | 3 / 4 | M2 positive / negative |
-| x | Stop request |
+| x | Request zero output |
 
-The commissioned test uses a low-output pulse of nominally 300 ms, then returns to zero. Each pulse needs a new arm. No automatic sequence. Valid driver feedback is required. The software stop is not the independent stop. **DIP switches stay unchanged.**
+After qualified approval, use the independent stop circuit and the commissioned bench test under supervision. Test one channel at a time. Each request requires a fresh arm. The test sends a limited nominal 300 ms pulse and returns to zero. Valid driver feedback is required. Record whether the correct wheel responds and its forward polarity. If a wheel moves unexpectedly or fails to stop, use the independent stop, isolate power and investigate. The x key is not an independent emergency stop.
 
-Record which wheel is M1 and M2, and which electrical direction moves each wheel forward. The pulse cannot measure steady-state speed. A qualified supervised calibration must establish representative speed and stopping distance before integrated movement.
+Do not run these keys in the final firmware; it accepts binary commands from the Pi instead. There is no need to change DIP switches between the two programs.
+
+### After the motor test
+
+Record the results and obtain measured wheel track, representative wheel speed and stopping distance using an approved supervised calibration procedure. The short motor pulses alone cannot measure steady-state speed or loaded stopping behavior. Do not guess calibration values.
 
 ### What to fill in
 
@@ -274,7 +300,7 @@ ENABLE_MOTOR_OUTPUT and HARDWARE_COMMISSIONED remain 0 until the team completes 
 
 ## 5. Return to final firmware and ROS
 
-After the motor test, **flash the root project again**. Do not leave motor_motion on the board. Stop and isolate motor power before flashing.
+After the motor test and calibration, **flash the root project again**. Do not leave motor_motion on the board. Stop and isolate motor power before flashing.
 
 ```bash
 cd ~/Testing-Ultrasonics
@@ -282,7 +308,7 @@ pio run
 pio run -t upload --upload-port "$PORT"
 ```
 
-For final integration, connect the ESP32 USB to the Pi, identify its serial port again and run the team's verified ROS bridge. No switch changes. The bench-test keys do not work in final firmware; it expects binary velocity packets from the Pi. The ROS bridge is not provided or verified here.
+For final integration, connect the ESP32 USB to the Pi, identify its serial port again and run the team's verified ROS bridge. No switch changes. The bench-test keys do not work in final firmware; it expects binary velocity packets from the Pi. The ROS bridge is not provided or verified here. Start with disabled zero commands. Only after the required safety review and successful stationary checks should the team perform guarded integration. If the chair does not move, inspect the safety flags, feedback and calibration; do not bypass an interlock.
 
 Before guarded movement, repeat stationary checks. Test correct direction, turns, zero velocity, obstacle/invalid/stale readings, lost USB commands, lost driver feedback, cancellation, reset/rearm, independent emergency stop, power failure and physical stopping/holding. No unexpected restart is acceptable. Do not proceed to occupied operation without system safety validation.
 
