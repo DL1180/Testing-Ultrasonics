@@ -1,16 +1,45 @@
-# Autonomous Wheelchair — Direct-Wired ESP32 Firmware
+# Autonomous firmware — commissioning candidate
 
-This repository contains the direct-wired XIAO ESP32-S3 Plus firmware and commissioning tests. The original ultrasonic_1 and ultrasonic_2 projects remain unchanged. The separate ESP32 PCB repository is not used here.
+This is the sole integrated application. Historical projects are preserved on the original main branch. Pi uses native USB, not GPIO UART. The Pi performs localization, planning and navigation; this application executes velocity requests. Four sensors are configured by default; set INSTALLED_SENSORS (main/config.h) to the installed number only after verifying coverage. Wiring and setup are documented below.
 
-## Hardware
-- Raspberry Pi 5: ROS 2 navigation, LiDAR, RealSense and user interface.
-- XIAO ESP32-S3 Plus: ultrasonic measurements, USB commands/status and Sabertooth UART.
-- Sabertooth 2x32: two brushed motor channels, M1 left and M2 right (verify).
-- Fused 24 V battery system, master disconnect and regulated 5 V logic supply.
-- Two installed HC-SR04 sensors by default; up to four supported.
-- No custom PCBs, I2C expander, shift registers, mux, joystick, deadman, mode switch, separate logic battery measurement or mechanical brake output.
+## Build
+From repository root:
+```bash
+pio run
+pio run -t upload --upload-port /dev/ttyACM0
+python3 -m venv .venv
+source .venv/bin/activate
+pip install pyserial
+python tools/read_status.py /dev/ttyACM0
+```
+Close the reader before starting the Pi bridge. Build and upload have not been verified on hardware.
 
-**Commissioning only:** motor output is always zero in this revision. No passenger testing. An independent hardware stop, verified driver timeout, motor calibration and stopping performance are required before motion is commissioned. Zero command is not a mechanical holding brake. Secure wheels off the ground and disconnect motors for electrical tests. Do not rely on firmware to protect people.
+## Fixed control flow
+USB command -> safety checks -> differential drive -> Sabertooth UART. Zero output at startup, missing/invalid ultrasonic data, obstacle, timeout, missing feedback, invalid mode, disabled command or latched fault. The main application sends actual calculated commands only after all commissioning gates and explicit rearm. A reset command is not a movement command. No automatic restart following fault. Motor output is open loop, not measured velocity.
+
+## Tests (in order)
+1. tests/uart_loopback: disconnect driver, verify TX/RX with jumper; isolates ESP hardware.
+2. tests/uart_raw: motors disconnected; capture driver response. No RX means the feedback gate cannot pass; resolve electrical/protocol issue before movement.
+3. tests/sabertooth: motors disconnected, compare voltage/current/temperature with DEScribe. Verify driver timeout and independent hardware stop using suitable test equipment. Verify S2 voltage translation. Zero output is not a brake.
+4. tests/multi_sensor: verify all installed channels at measured distances, invalid/no echo, crosstalk, and coverage. Four sensors use eight GPIOs; per-channel update ~3.85 Hz maximum. Thresholds in safety.h are provisional; determine from measured stopping distance including sensing latency.
+5. tests/motor_motion: independent, manually requested, time-limited single-channel pulses. Starts inhibited. With no occupant, securely elevated wheels, independent stop, validated driver timeout, qualified supervision and verified power system, commission the bench test. USB command a arms a single pulse, 1/2 selects M1 positive/negative, 3/4 M2 positive/negative, x stops. Each pulse lasts at most 300 ms nominal; hardware timeout required if firmware hangs. No automatic cycle. Record physical motor channel, forward signs and measured wheel speeds. Do not infer loaded speed from unloaded measurements. A separate supervised unloaded calibration at the chosen command limit is required; this brief pulse test does not establish steady speed.
+6. Root firmware: first test with motor power disconnected; verify command protocol and stop status. After qualified commissioning only, repeat with wheels lifted and independently guarded. Test loss of Pi, obstacle, reset, invalid data, driver disconnect, E-stop and power loss. No occupied testing until system safety review.
+
+## Values to measure (not guesses)
+- WHEEL_SPACING_MM: center-to-center powered wheel track.
+- MOTOR1_IS_LEFT, MOTOR1_FORWARD_SIGN, MOTOR2_FORWARD_SIGN: actual channel and polarity.
+- LEFT_SPEED_AT_LIMIT_MMPS and RIGHT_SPEED_AT_LIMIT_MMPS: measured speed at configured MOTOR_OUTPUT_LIMIT.
+- MAX_LINEAR_MMPS, MAX_ANGULAR_MRADPS and stopping thresholds: validated operating envelope.
+- INSTALLED_SENSORS: actual count, placement and coverage.
+- ENABLE_MOTOR_OUTPUT and HARDWARE_COMMISSIONED default to zero. They are commissioning declarations, not fixes for failed tests. No change to module structure is needed to record calibration.
+- Battery BMS series/regen capability, fuse and disconnect ratings, brake/holding and independent stop must be verified by qualified personnel. No mechanical brake output is implemented.
+
+## Pi protocol
+Existing AA TYPE LENGTH PAYLOAD XOR format unchanged. Send type 01 version 1 mode 2, signed mm/s and mrad/s. Flags bit0 enable, bit1 reset. For explicit rearm after healthy state: send disabled zero reset (flags 2), then enabled zero (flags 1), then fresh commands at 10 Hz or faster; timeout 250 ms. Do not batch reset and enable into one poll. Send disabled zero on navigation cancellation. The Pi must not continually resend stale velocity. Status type 04 unchanged. A full ROS bridge and localization stack are outside this ESP32 repository and must be validated against this protocol.
+
+## References
+https://www.dimensionengineering.com/datasheets/Sabertooth2x32.pdf
+https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/
 
 ## Wiring
 | Device | Signal | XIAO | GPIO |
@@ -40,19 +69,6 @@ Reference: https://www.dimensionengineering.com/datasheets/Sabertooth2x32.pdf
 
 A1/A2 are active-low stop inputs with internal pulldowns in this mode. Leave the hardware protection active for stationary testing. Do not bypass it to make the motors move. Have an independent stop circuit designed and validated before motion. In DEScribe download settings, verify Serial and USB: 9600 baud, 8N1, addresses 1 and 2, 0.25 s serial timeout, no inversion or line sharing. Upload only verified changes and read them back. Verify battery chemistry, BMS series and regenerative current rating, voltage limits, current limits, fusing and motor ratings. Do not use the observed 64 A peak setting as an assumed safe motor current. P1/P2 not used for mechanical brakes. USB diagnostics can work even when S1/S2 do not; battery supply is required for the normal powered bench test. Disconnect motors before testing.
 
-## Repository structure
-- backup_firmware/main: application, installed sensor count in system_config.h.
-- components/io_ultrasonic: direct GPIO, edge interrupt timestamps, sequential triggers, distance in meters.
-- components/io_sabertooth: UART1 at 9600, zero/legacy packet motor commands, feedback polling.
-- components/drive_control: differential drive conversion and calibration settings; disabled and not invoked for movement in commissioning application.
-- components/safety: obstacle hysteresis, invalid reading and Pi timeout checks; only installed sensors evaluated.
-- components/comms: native USB Serial/JTAG binary protocol.
-- backup_firmware/tools/read_status.py: read-only telemetry.
-- tests: independent applications using shared modules where appropriate.
-- ultrasonic_1, ultrasonic_2: original historical projects, preserved.
-
-## Timing and data
-10 us trigger, at least 65 ms between triggers, 30 ms echo timeout, valid range 0.02–4 m, stale after 1 s. Distance = echo duration in microseconds × 0.0001715 m. Approximate per-sensor maximum: 7.7 Hz for two, 5.1 Hz for three, 3.85 Hz for four; scheduling overhead reduces this. Telemetry 10 Hz can repeat measurements. Invalid/no echo is not clear space. Provisional stop 2.0 m and clear 2.2 m require validation; open space may yield no echo and inhibit movement. No rear/side coverage unless sensors are installed and positioned there. Motor zero heartbeat nominal 20 ms, Pi command timeout 250 ms. Feedback polls battery voltage, two currents and two controller temperatures; validity mask and 2 s age limit. No inferred battery percentage or wheel speed.
 
 ## First-time installation (Ubuntu / WSL)
 1. Install Git, Python and pipx:
@@ -78,39 +94,6 @@ A1/A2 are active-low stop inputs with internal pulldowns in this mode. Leave the
    ```
    Substitute actual port. Ctrl+C or Ctrl+] exits monitor. If port disappears, check usbipd attachment and ls again. If permission denied, check dialout. If busy, sudo fuser -v /dev/ttyACM0. Build success is not upload success.
 
-## Commissioning tests — run in order
-Each test is a separate PlatformIO project; uploading replaces the previous application. Motors disconnected for all tests. Run the build/upload/monitor commands above from the specified directory.
 
-| Project | Purpose | Procedure and pass condition |
-|---|---|---|
-| tests/uart_loopback | Isolate ESP UART hardware | Disconnect Sabertooth signals with power off; jumper D6 to D7; USB power only. Expect PASS and matching bytes. Remove jumper afterwards. |
-| tests/uart_raw | Isolate Sabertooth reply | With motors disconnected, driver powered and protected, verified voltage translation/common ground, connect S1/S2. Sends only battery query, prints raw bytes. RX=0 means no bytes in 200 ms; verify scope, settings, wiring and command compatibility. |
-| tests/sabertooth | Verify parsed feedback | Same stationary wiring; sends zero commands and polls five readings. Compare with DEScribe. NA is missing/invalid, not zero. |
-| tests/single_sensor | Verify one sensor and divider | Wire US1 only; move flat target at known distances; DIST in meters, -1 invalid. |
-| tests/dual_sensor | Verify sequential operation | Wire US1/US2; vary targets separately; verify each column and unplug detection. |
-| tests/multi_sensor | Verify 3/4 sensor wiring | Set SENSOR_COUNT in main/main.c to actual 3 or 4; test all columns, crosstalk and missing echoes. |
-| backup_firmware | Integrated stationary telemetry | Configure INSTALLED_SENSORS, upload, use Python reader below. Confirm invalid sensors, missing feedback and Pi timeout are indicated. No nonzero motor output. |
-
-If UART raw succeeds but parsed feedback fails, capture exact text/hex and compare with the manufacturer format before changing parser. The currently observed no-response fault is unresolved.
-
-## Build integrated firmware
-From repository root:
-```bash
-cd backup_firmware
-pio run
-pio run -t upload --upload-port /dev/ttyACM0
-python3 -m venv .venv
-source .venv/bin/activate
-pip install pyserial
-python tools/read_status.py /dev/ttyACM0
-```
-Do not run the text monitor simultaneously. Integrated console disabled because binary USB data shares the port. Reader sends no commands. Without Pi commands, timeout is expected.
-
-## Pi protocol
-Frame AA TYPE LENGTH PAYLOAD XOR (XOR of all preceding bytes). Little endian. Command type 01, 7 bytes: version 1, mode 2 autonomous, flags (bit0 enable, bit1 reset), signed int16 linear mm/s and angular mrad/s. Status type 04, 55 bytes, 8 distance and age slots; unused/invalid = 65535, SOC unknown = 255. Battery voltage from valid Sabertooth feedback; zero legacy fields are unavailable, not measured. Feedback mask bits 0–4: voltage in tenths V, M1/M2 current in tenths A, M1/M2 controller temperature C. Safety bits 0 obstacle, 1 invalid, 3 timeout, 4 mode, 5 latched, 6 inhibited; bit2 reserved. Fault bits 0 motor UART init/write, 2 ultrasonic init/runtime, 3 missing feedback. No motion command is acted on in this revision. Pi must support this protocol, not CSV. Read-only status is not a complete ROS integration.
-
-## Remaining commissioning gates
-Resolve UART feedback, validate actual sensor count/positions, verify driver timeout and independent stop, calibrate wheel track/speed/signs, confirm braking and power-loss behavior, validate ROS command/telemetry integration. The drive module is retained for later controlled motion integration, not enabled by changing a single flag. No occupied operation until qualified system safety review and validation. No hardware or PlatformIO build validation has been performed on this revision.
-
-## Autonomous integration candidate
-See [autonomous_firmware/README.md](autonomous_firmware/README.md) for the fixed autonomous application, measured calibration requirements, and the separate motor pulse test. The original backup_firmware remains stationary.
+## Layout
+Build the root project for the final firmware. components/ are shared source modules, not separate applications. tests/ contains only targeted diagnostics. tools/read_status.py is a read-only USB telemetry reader. The independent stop and driver timeout remain mandatory; default configuration inhibits motion.

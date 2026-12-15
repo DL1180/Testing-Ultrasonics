@@ -10,7 +10,7 @@
 #include "safety.h"
 
 // Autonomous control path; physical output gated by commissioning configuration.
-#include "system_config.h"
+#include "config.h"
 _Static_assert(INSTALLED_SENSORS >= 1 && INSTALLED_SENSORS <= ULTRASONIC_SENSOR_COUNT, "Invalid sensor count");
 #define AUTO_MODE 2
 
