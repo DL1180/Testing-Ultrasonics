@@ -105,7 +105,10 @@ void app_main(void)
             if (feedback.valid_mask != 31) s.fault_flags |= 8;
             for (unsigned i = 0; i < 5; ++i)
                 s.saber_value[i] = feedback.value[i];
-            (void)comms_send_full_status(&s);
+            float distances_m[INSTALLED_SENSORS];
+            for (unsigned i = 0; i < INSTALLED_SENSORS; ++i)
+                distances_m[i] = us[i].valid ? us[i].distance_m : -1.0f;
+            (void)comms_send_csv(distances_m, INSTALLED_SENSORS, &s);
             next_status = now + 100000;
         }
         vTaskDelay(1);

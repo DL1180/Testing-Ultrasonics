@@ -94,3 +94,7 @@ typedef struct __attribute__((packed)) {
 } full_status_t;
 
 esp_err_t comms_send_full_status(const full_status_t *status);
+
+// ASCII DIST (meters, invalid -1.000) and separately tagged STATUS line.
+esp_err_t comms_send_csv(const float *distances_m, unsigned count,
+                        const full_status_t *status);

@@ -4,7 +4,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-#define SENSOR_COUNT 4
+#include "../../../main/config.h"
+#define SENSOR_COUNT INSTALLED_SENSORS
 
 void app_main(void)
 {

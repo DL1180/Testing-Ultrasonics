@@ -35,7 +35,7 @@ USB command -> safety checks -> differential drive -> Sabertooth UART. Zero outp
 - Battery BMS series/regen capability, fuse and disconnect ratings, brake/holding and independent stop must be verified by qualified personnel. No mechanical brake output is implemented.
 
 ## Pi protocol
-Existing AA TYPE LENGTH PAYLOAD XOR format unchanged. Send type 01 version 1 mode 2, signed mm/s and mrad/s. Flags bit0 enable, bit1 reset. For explicit rearm after healthy state: send disabled zero reset (flags 2), then enabled zero (flags 1), then fresh commands at 10 Hz or faster; timeout 250 ms. Do not batch reset and enable into one poll. Send disabled zero on navigation cancellation. The Pi must not continually resend stale velocity. Status type 04 unchanged. A full ROS bridge and localization stack are outside this ESP32 repository and must be validated against this protocol.
+Existing AA TYPE LENGTH PAYLOAD XOR format unchanged. Send type 01 version 1 mode 2, signed mm/s and mrad/s. Flags bit0 enable, bit1 reset. For explicit rearm after healthy state: send disabled zero reset (flags 2), then enabled zero (flags 1), then fresh commands at 10 Hz or faster; timeout 250 ms. Do not batch reset and enable into one poll. Send disabled zero on navigation cancellation. The Pi must not continually resend stale velocity. Device-to-Pi output is now ASCII DIST and STATUS lines (see below). The old binary status type 04 is not emitted by the root application. A full ROS bridge and localization stack are outside this ESP32 repository and must be validated against this protocol.
 
 ## References
 https://www.dimensionengineering.com/datasheets/Sabertooth2x32.pdf
@@ -102,4 +102,19 @@ Build the root project for the final firmware. components/ are shared source mod
 `old_code/ultrasonic_1` and `old_code/ultrasonic_2` preserve the original sensor projects. They are not part of the root firmware build.
 
 ## ROS 2 integration boundary
-The ESP32 uses native USB Serial/JTAG and the existing binary command/status protocol, not native ROS topics or micro-ROS. The Raspberry Pi requires a bridge that subscribes to navigation velocity commands, converts m/s and rad/s to signed mm/s and mrad/s, handles explicit enable/reset and timeouts, and decodes status into ROS messages. This repository does not verify the Pi bridge or provide wheel encoder odometry. Sabertooth output is open loop. Do not assume compatibility with older CSV ultrasonic publishers or different packet layouts.
+The ESP32 uses native USB Serial/JTAG and the existing binary inbound command protocol and ASCII outbound telemetry, not native ROS topics or micro-ROS. The Raspberry Pi requires a bridge that subscribes to navigation velocity commands, converts m/s and rad/s to signed mm/s and mrad/s, handles explicit enable/reset and timeouts, and decodes status into ROS messages. This repository does not verify the Pi bridge or provide wheel encoder odometry. Sabertooth output is open loop. The DIST record preserves ultrasonic_2 format. The publisher must ignore non-DIST lines and expect the configured sensor count. The motor bridge and ultrasonic publisher must share a single serial-port owner; do not open competing readers.
+
+## Ultrasonic output — same format as ultrasonic_2
+Edit only `main/config.h`: `#define INSTALLED_SENSORS 4` (1–4). The root application and multi_sensor test use this same value. Rebuild and upload after changing it. Sensors occupy the first N entries of the wiring table, in order.
+Examples:
+- 2: `DIST,0.350,0.620`
+- 3: `DIST,0.350,0.620,1.250`
+- 4: `DIST,0.350,0.620,1.250,0.850`
+
+All distances are meters with three decimals. Invalid/no echo is -1.000. There are exactly N values. The root firmware publishes nominally every 100 ms; the multi_sensor test every 150 ms. Individual readings refresh sequentially and may repeat.
+
+Root USB output also includes a separate ASCII line:
+`STATUS,mode,safety_flags,fault_flags,drive_mv,feedback_mask,battery_0.1V,m1_0.1A,m2_0.1A,m1_C,m2_C`
+Flags and mask are decimal integers; invalid feedback is identified by its mask bit, not its numeric value. A reader interested only in distances must ignore lines not starting with DIST,. No binary bytes are intentionally emitted on device-to-Pi application telemetry. Binary Pi-to-ESP motor commands remain unchanged. The original sensor-only test emits DIST lines only.
+
+ROS publisher compatibility: if it already filters DIST lines, the only sensor parser change is the configured count. If it assumes every line is DIST or another process opens the same serial device, adjust the reader/bridge accordingly. Verify against the actual ROS node; it is not included here. Keep invalid readings distinct from valid ranges.

@@ -3,6 +3,7 @@
 #include "esp_timer.h"
 #include <stddef.h>
 #include <string.h>
+#include <stdio.h>
 
 #define USB_BUFFER_SIZE 256
 #define RX_TIMEOUT_US 100000LL
@@ -19,7 +20,7 @@ static uint32_t timeout_ms = 500; // main sets 250 ms
 static int64_t last_cmd_us, last_byte_us;
 static uint8_t rx[COMMAND_FRAME_SIZE];
 static size_t rx_used;
-static uint8_t tx[sizeof(full_status_t) + 4];
+static uint8_t tx[256];
 static size_t tx_len, tx_offset;
 
 static uint8_t checksum(const uint8_t *data, size_t len)
@@ -182,4 +183,38 @@ esp_err_t comms_send_motor_test(int16_t linear_mmps, int16_t angular_milliradps,
     }
     payload[9] = flags;
     return send_packet(COMMS_TYPE_MOTOR_TEST, payload, sizeof(payload));
+}
+
+/* All device-to-Pi output is newline-delimited ASCII. Binary motor commands
+ * remain on the opposite (Pi-to-device) direction of the USB stream.
+ * Queue complete lines together; never interleave with printf or logs. */
+esp_err_t comms_send_csv(const float *distances_m, unsigned count,
+                        const full_status_t *s)
+{
+    if (!initialized || !distances_m || !s || count < 1 || count > 4)
+        return ESP_ERR_INVALID_ARG;
+    flush_tx();
+    if (tx_len) return ESP_ERR_NO_MEM;
+    char line[sizeof(tx)];
+    size_t used = 4;
+    memcpy(line, "DIST", used);
+    for (unsigned i = 0; i < count; ++i) {
+        float d = distances_m[i];
+        if (!(d >= 0.02f && d <= 4.0f)) d = -1.0f;
+        int n = snprintf(line + used, sizeof(line) - used, ",%.3f", (double)d);
+        if (n < 0 || (size_t)n >= sizeof(line) - used) return ESP_FAIL;
+        used += (size_t)n;
+    }
+    int n = snprintf(line + used, sizeof(line) - used,
+        "\nSTATUS,%u,%u,%u,%u,%u,%d,%d,%d,%d,%d\n",
+        (unsigned)s->mode, (unsigned)s->safety_flags, (unsigned)s->fault_flags,
+        (unsigned)s->drive_mv, (unsigned)s->saber_valid,
+        (int)s->saber_value[0], (int)s->saber_value[1], (int)s->saber_value[2],
+        (int)s->saber_value[3], (int)s->saber_value[4]);
+    if (n < 0 || (size_t)n >= sizeof(line) - used) return ESP_FAIL;
+    tx_len = used + (size_t)n;
+    tx_offset = 0;
+    memcpy(tx, line, tx_len);
+    flush_tx();
+    return ESP_OK;
 }
