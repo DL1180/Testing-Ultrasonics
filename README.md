@@ -210,11 +210,18 @@ Use when STATUS feedback is missing. In `tests/sabertooth/main/diagnostic_config
 
 | Mode | Purpose |
 |---|---|
-| 0 (default) | Print parsed battery, current and temperature values. Expect values instead of NA. |
+| 0 | Print parsed battery, current and temperature values. Expect values instead of NA. |
 | 1 | Show raw battery query reply and hex bytes. RX=0 means no reply. |
-| 2 | Check ESP32 UART alone. Expect PASS. |
+| 2 (current default) | Check ESP32 UART alone using the configured loopback pins. Expect TX=10 RX=10 and PASS. |
 
-For 0 and 1, keep motor leads disconnected and use verified driver power/wiring. For 2, disconnect the driver and motor supply first; USB-power the ESP32 and temporarily jumper D6 to D7. Remove jumper before reconnecting.
+For 0 and 1, keep motor leads disconnected and use verified driver power/wiring. These modes still use D6 (TX/GPIO43) and D7 (RX/GPIO44), just like the root firmware.
+
+**Current fault investigation:** internal loopback passed, but external loopback failed on D6/D7 and D0/D1. The default test now uses D17 (GPIO13) as TX and D18 (GPIO12) as RX on the XIAO ESP32-S3 Plus. These are alternate diagnostic pins, not yet the motor-driver wiring.
+
+1. Disconnect the driver, motor supply and sensors. Unplug USB before wiring.
+2. Check jumper continuity with power off. Connect a jumper directly between D17 and D18 (verify the board pin labels).
+3. Reconnect USB. Leave SABERTOOTH_DIAGNOSTIC=2, LOOPBACK_TX_GPIO=13, LOOPBACK_RX_GPIO=12 and LOOPBACK_INTERNAL=0.
+4. Compile, flash and monitor:
 
 ```bash
 cd ~/Testing-Ultrasonics/tests/sabertooth
@@ -223,7 +230,9 @@ pio run -t upload --upload-port "$PORT"
 pio device monitor --port "$PORT"
 ```
 
-Start with mode 0, use 1 if NA, then 2 if no raw reply. Recompile and flash after changing mode. Restore mode 0 afterward. Save raw output for debugging. A loopback pass does not prove driver communication.
+The startup banner identifies the actual GPIOs and physical/internal mode. Expect TX=10 RX=10 and PASS. If it fails, verify pin access, solder joints and jumper contact before concluding a pin is damaged. Set LOOPBACK_INTERNAL=1 and remove the jumper to test the UART internally if needed; an internal pass does not test physical GPIOs. Rebuild and flash after changing settings. Keep the driver disconnected throughout loopback testing.
+
+For ordinary driver diagnostics, start with mode 0, use 1 if NA, then 2 if no raw reply. Remove the jumper before reconnecting anything. After testing, restore mode 0 and reflash if returning to driver feedback on verified original pins. The final firmware and its Sabertooth pins are unchanged until the alternate pins pass physical testing. A loopback pass alone does not prove driver communication.
 
 ### Optional: Ultrasonic diagnostic
 

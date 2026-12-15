@@ -44,8 +44,8 @@ void app_main(void)
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-// Raw and loopback are isolated stationary diagnostics. Never use loopback
-// with a connected motor driver. Keep motor power disconnected for raw mode.
+// Stationary diagnostics. Never use loopback with a connected motor driver.
+// For raw mode, keep motor leads disconnected and verify driver bench power.
 void app_main(void)
 {
     const uart_config_t cfg = {
@@ -54,11 +54,20 @@ void app_main(void)
         .flow_ctrl=UART_HW_FLOWCTRL_DISABLE,.source_clk=UART_SCLK_DEFAULT
     };
     ESP_ERROR_CHECK(uart_param_config(UART_NUM_1,&cfg));
-    ESP_ERROR_CHECK(uart_set_pin(UART_NUM_1,43,44,UART_PIN_NO_CHANGE,UART_PIN_NO_CHANGE));
+    // The alternate pins affect loopback only. Raw feedback stays on D6/D7.
+#if SABERTOOTH_DIAGNOSTIC == 2
+    const int tx_gpio = LOOPBACK_TX_GPIO, rx_gpio = LOOPBACK_RX_GPIO;
+#else
+    const int tx_gpio = 43, rx_gpio = 44;
+#endif
+    ESP_ERROR_CHECK(uart_set_pin(UART_NUM_1,tx_gpio,rx_gpio,UART_PIN_NO_CHANGE,UART_PIN_NO_CHANGE));
     ESP_ERROR_CHECK(uart_driver_install(UART_NUM_1,256,0,0,NULL,0));
 #if SABERTOOTH_DIAGNOSTIC == 1
     const char q[]="M1: getb\r\n";
 #else
+    ESP_ERROR_CHECK(uart_set_loop_back(UART_NUM_1, LOOPBACK_INTERNAL != 0));
+    printf("UART1 loopback: TX GPIO%d RX GPIO%d (%s)\n",
+           tx_gpio, rx_gpio, LOOPBACK_INTERNAL ? "internal, no jumper" : "physical, jumper required");
     const char q[]="LOOPBACK\r\n";
 #endif
     uint8_t buf[128];
