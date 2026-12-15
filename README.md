@@ -59,7 +59,7 @@ New checkout:
 
 ```bash
 cd ~
-git clone -b autonomous-commissioning https://github.com/DL1180/Testing-Ultrasonics.git
+git clone -b main https://github.com/DL1180/Testing-Ultrasonics.git
 cd Testing-Ultrasonics
 ```
 
@@ -69,7 +69,7 @@ Existing checkout (preserve local changes before switching or pulling):
 cd ~/Testing-Ultrasonics
 git status
 git fetch origin
-git switch autonomous-commissioning
+git switch main
 git pull --ff-only
 ```
 
@@ -122,6 +122,10 @@ Testing-Ultrasonics/
     sabertooth/
     motor_motion/
     multi_sensor/
+    run_unit_tests.py
+    test_drive.c
+    test_safety.c
+    test_usb.py
   tools/
     read_status.py
   old_code/
@@ -194,6 +198,23 @@ A1/A2 are active-low stop inputs with internal pulldowns in this mode. Leave the
 
 ## 6. ESP32 test plan
 
+### Run in this order
+
+| Order | Test | Why / prerequisite |
+|---|---|---|
+| 1 | Host drive and safety unit tests | No hardware needed. Catch logic errors first. |
+| 2 | Electrical checks | Verify power, wiring and independent protection. |
+| 3 | Raw UART (A) | Verify Sabertooth replies. If it fails, run loopback (B). |
+| 4 | Feedback (C) | Verify parsed values. Requires working UART. |
+| 5 | Ultrasonic (D) | Verify all installed sensors. Can run in parallel with A–C. |
+| 6 | Root firmware + stationary USB test | Verify command reception and timeout. Motors disconnected. |
+| 7 | Motor motion (E) | Identify channels and polarity. Requires verified hardware protection and feedback. |
+| 8 | Calibration | Measure actual geometry, speed and stopping behavior. |
+| 9 | Root firmware integration | Re-upload root code; verify fault behavior and guarded movement. |
+| 10 | ROS integration | Verify the Pi bridge and navigation. |
+
+Stop at failed prerequisites. Do not use a failed test as a reason to disable protection. Host tests and stationary diagnostics do not certify the wheelchair for occupied use. See section 8 for software test commands.
+
 ### What is ready?
 
 | Test | Location | When to run |
@@ -204,7 +225,8 @@ A1/A2 are active-low stop inputs with internal pulldowns in this mode. Leave the
 | Ultrasonic sensors | tests/multi_sensor | Required for each installed sensor |
 | Motor movement/polarity | tests/motor_motion | Required for calibration, after hardware safety verification |
 | USB/ROS, integrated motor and safety tests | Root application | Required after individual tests |
-| Automated USB command sender, drive math unit tests, safety unit tests | Not yet implemented | Recommended software verification; no additional firmware directories required |
+| Host drive and safety unit tests | tests/run_unit_tests.py | Run first; no hardware |
+| Stationary USB test | tests/test_usb.py | Run on root firmware before powered integration |
 
 Five standalone test programs are written, not yet verified by compiling or running them. Do not mark a test passed merely because its code exists.
 
@@ -330,7 +352,7 @@ Exit with Ctrl+C. The reader never sends motor commands. Close it before the ROS
 
 ### Integration verification matrix
 
-Start with motor power disconnected. Use the existing Pi bridge once verified; no standalone USB command sender or automated drive/safety test suite exists yet. Only progress to guarded powered testing after hardware commissioning.
+Start with motor power disconnected. Run the USB test first. Then use the verified Pi bridge. Only progress to guarded powered testing after hardware commissioning.
 
 | Test | Expected / pass condition |
 |---|---|
@@ -349,13 +371,22 @@ Start with motor power disconnected. Use the existing Pi bridge once verified; n
 
 Record actual results and failures. Verify stopping distance, independent emergency stopping and holding on the physical system; software checks alone are insufficient. Navigation/SLAM/arrival tests are on the Pi and are outside the ESP32 standalone test suite.
 
-### Remaining software tests
+### Software test commands
 
-- USB command test: host utility to send known valid/invalid packets and test timeout/rearm without ROS; not written.
-- Differential-drive unit test: host-side checks for sign, saturation, straight/reverse/turn math; not written.
-- Safety unit test: host-side checks for invalid, obstacle, hysteresis, timeout and fault cases; not written.
+**Host unit tests (run first):**
+```bash
+cd ~/Testing-Ultrasonics
+sudo apt install build-essential
+python3 tests/run_unit_tests.py
+```
+Compiles production drive_control.c and safety.c on Linux/WSL. Uses temporary synthetic calibration values for drive math, never changes firmware settings. Tests disabled output, invalid calibration, forward/reverse, turns, saturation, swapped motor channels and polarity. Safety tests cover obstacle hysteresis, invalid values, count, timeout and invalid mode. They do not test physical stopping, sensor freshness acquisition, driver feedback failure or the main-loop rearm state machine.
 
-These can be added as lightweight utilities without changing the root firmware structure. Current test code, build, runtime and physical behavior must not be represented as verified until actually tested.
+**USB test (after uploading root firmware):**
+Disconnect motor power. Keep commissioning flags disabled. Close every other serial reader. Activate the Python environment from section 8.
+```bash
+python tests/test_usb.py "$PORT" --motors-disconnected
+```
+Sends only zero-velocity, disabled commands. Checks STATUS flags for valid commands, bad checksums, invalid version, communication loss and neutral reset. It cannot prove successful rearm or physical stopping. Verify those separately during guarded integration. The utility does not require ROS.
 
 ## 9. ROS communication
 
