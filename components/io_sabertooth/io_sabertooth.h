@@ -3,6 +3,11 @@
 #include <stdint.h>
 #include "esp_err.h"
 
+// Direct-wired XIAO: D0 (TX/GPIO1) to S1, D1 (RX/GPIO2) from S2.
+// Shared by final firmware and the stationary/bench diagnostics.
+#define SABERTOOTH_TX_GPIO 1
+#define SABERTOOTH_RX_GPIO 2
+
 // Initialize the motor UART and send zero output to both motors.
 esp_err_t io_sabertooth_init(void);
 

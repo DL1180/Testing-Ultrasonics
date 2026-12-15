@@ -113,17 +113,19 @@ Keep motor power disconnected while wiring or flashing. For stationary driver fe
 
 ### GPIO wiring
 
+The motor UART now uses D0/D1 (GPIO1/2), which the board owner reports are working. Do not connect ultrasonics to these pins. The previous US2/US3/US4 pairs become US1/US2/US3 in the DIST output; confirm their physical positions with the ROS teammate. The firmware supports 1–3 sensors on this wiring plan. Before motion, validate the coverage of the three installed sensors and the other safety prerequisites. The new Sabertooth communication path has not yet been verified with the physical driver.
+
 | Device | Signal | XIAO pin | GPIO |
 |---|---|---|---|
-| US1 | TRIG / ECHO | D0 / D1 | 1 / 2 |
-| US2 | TRIG / ECHO | D10 / D9 | 9 / 8 |
-| US3 | TRIG / ECHO | D3 / D4 | 4 / 5 |
-| US4 | TRIG / ECHO | D5 / D8 | 6 / 7 |
-| Sabertooth | S1 (driver RX) | D6 (ESP TX) | 43 |
-| Sabertooth | S2 (driver TX) | D7 (ESP RX) | 44 |
+| US1 | TRIG / ECHO | D10 / D9 | 9 / 8 |
+| US2 | TRIG / ECHO | D3 / D4 | 4 / 5 |
+| US3 | TRIG / ECHO | D5 / D8 | 6 / 7 |
+| Sabertooth | S1 (driver RX) | D0 (ESP TX) | 1 |
+| Sabertooth | S2 (driver TX) | D1 (ESP RX) | 2 |
 | Sabertooth | 0V | GND | — |
 | Raspberry Pi | USB data | USB-C | native USB |
 | Spare | Leave unused (strapping pin) | D2 | 3 |
+| Unused | Previous UART pins; condition unverified | D6 / D7 | 43 / 44 |
 
 Each HC-SR04 needs regulated 5 V and common ground. For ECHO, use a verified divider: 10 kΩ from ECHO to ESP input, 15 kΩ from input to ground (nominal 3.0 V for 5 V input). Verify the TRIG input accepts 3.3 V. Check Sabertooth S2 voltage and use compatible level translation if needed. Do not connect the Sabertooth's 5 V output to the USB-powered XIAO. Avoid backfeeding power supplies. Use secure, insulated wiring.
 
@@ -174,11 +176,11 @@ These tests combine sensors, driver feedback and USB. They do not require ROS or
 Edit `main/config.h`:
 
 ```c
-#define INSTALLED_SENSORS 4
+#define INSTALLED_SENSORS 3
 #define HARDWARE_COMMISSIONED 0
 ```
 
-Set the count to 1–4, matching the first N sensors in the wiring table. Leave the commissioning flag disabled. In `components/drive_control/drive_config.h`, keep ENABLE_MOTOR_OUTPUT at 0.
+Set the count to 1–3, matching the first N sensors in the wiring table. Leave the commissioning flag disabled. In `components/drive_control/drive_config.h`, keep ENABLE_MOTOR_OUTPUT at 0.
 
 ```bash
 cd ~/Testing-Ultrasonics
@@ -187,7 +189,7 @@ pio run -t upload --upload-port "$PORT"
 pio device monitor --port "$PORT"
 ```
 
-**Check sensors:** expect lines such as `DIST,0.350,0.620,1.250,0.850`. Each value is meters, in sensor order. -1.000 means invalid. Move a target to measured distances. Check the corresponding column, interference and missing readings. Four sensors refresh individually at about 3.85 Hz maximum; the 10 Hz output can repeat values.
+**Check sensors:** expect lines such as `DIST,0.350,0.620,1.250`. Each value is meters, in sensor order. -1.000 means invalid. Move a target to measured distances. Check the corresponding column, interference and missing readings. Three sensors refresh individually at about 5.1 Hz maximum; the 10 Hz output can repeat values.
 
 **Check driver:** inspect STATUS records (format below). Feedback mask 31 means all five readings are valid. Compare voltage, current and temperature against reference instruments or DEScribe. Zero values with an invalid mask are not measurements. Startup timeout and inhibit flags are expected with no Pi commands.
 
@@ -206,22 +208,15 @@ If all checks pass, skip the following diagnostics. If one fails, fix it before 
 
 ### Optional: Sabertooth communication diagnostic
 
-Use when STATUS feedback is missing. In `tests/sabertooth/main/diagnostic_config.h`, select:
+Use when STATUS feedback is missing or when first checking the new UART wiring. In `tests/sabertooth/main/diagnostic_config.h`, select:
 
 | Mode | Purpose |
 |---|---|
-| 0 | Print parsed battery, current and temperature values. Expect values instead of NA. |
+| 0 (default) | Print parsed battery, current and temperature values. Expect values instead of NA. |
 | 1 | Show raw battery query reply and hex bytes. RX=0 means no reply. |
-| 2 (current default) | Check ESP32 UART alone using the configured loopback pins. Expect TX=10 RX=10 and PASS. |
+| 2 | Check ESP32 UART alone using configurable loopback pins. Expect TX=10 RX=10 and PASS. |
 
-For 0 and 1, keep motor leads disconnected and use verified driver power/wiring. These modes still use D6 (TX/GPIO43) and D7 (RX/GPIO44), just like the root firmware.
-
-**Current fault investigation:** internal loopback passed, but external loopback failed on D6/D7 and D0/D1. The default test now uses D17 (GPIO13) as TX and D18 (GPIO12) as RX on the XIAO ESP32-S3 Plus. These are alternate diagnostic pins, not yet the motor-driver wiring.
-
-1. Disconnect the driver, motor supply and sensors. Unplug USB before wiring.
-2. Check jumper continuity with power off. Connect a jumper directly between D17 and D18 (verify the board pin labels).
-3. Reconnect USB. Leave SABERTOOTH_DIAGNOSTIC=2, LOOPBACK_TX_GPIO=13, LOOPBACK_RX_GPIO=12 and LOOPBACK_INTERNAL=0.
-4. Compile, flash and monitor:
+Modes 0 and 1 use the same D0 (TX/GPIO1) and D1 (RX/GPIO2) as the root firmware. Keep motor leads disconnected and use verified driver power/wiring. Start with mode 0 to verify both-way communication with the Sabertooth.
 
 ```bash
 cd ~/Testing-Ultrasonics/tests/sabertooth
@@ -230,9 +225,7 @@ pio run -t upload --upload-port "$PORT"
 pio device monitor --port "$PORT"
 ```
 
-The startup banner identifies the actual GPIOs and physical/internal mode. Expect TX=10 RX=10 and PASS. If it fails, verify pin access, solder joints and jumper contact before concluding a pin is damaged. Set LOOPBACK_INTERNAL=1 and remove the jumper to test the UART internally if needed; an internal pass does not test physical GPIOs. Rebuild and flash after changing settings. Keep the driver disconnected throughout loopback testing.
-
-For ordinary driver diagnostics, start with mode 0, use 1 if NA, then 2 if no raw reply. Remove the jumper before reconnecting anything. After testing, restore mode 0 and reflash if returning to driver feedback on verified original pins. The final firmware and its Sabertooth pins are unchanged until the alternate pins pass physical testing. A loopback pass alone does not prove driver communication.
+If mode 0 shows NA, try mode 1, then mode 2 if no raw reply. For mode 2, completely disconnect the driver, motor supply and sensors; unplug USB while wiring. Check jumper continuity with power off, then connect D0 directly to D1 and USB-power the ESP32. The default LOOPBACK_TX_GPIO and LOOPBACK_RX_GPIO match the final UART, and LOOPBACK_INTERNAL=0 requires the physical jumper. Set LOOPBACK_INTERNAL=1 and remove the jumper for an internal UART test if needed. The startup banner identifies the test pins and loopback type. Internal loopback does not test the external GPIOs. Remove the jumper before reconnecting the driver and restore mode 0 to check feedback. Recompile and flash after changing mode; save raw output for troubleshooting. A loopback pass does not prove driver communication.
 
 ### Optional: Ultrasonic diagnostic
 
@@ -396,7 +389,7 @@ The Pi owns one serial connection. It converts ROS velocity requests (m/s, rad/s
 
 **ESP32 to Pi:** ASCII lines. Original ultrasonic_2 format preserved:
 ```text
-DIST,0.350,0.620,1.250,0.850
+DIST,0.350,0.620,1.250
 STATUS,2,104,0,24500,31,245,0,0,25,25
 ```
 Example only. DIST contains exactly the configured sensor count in meters. Invalid is -1.000. The ultrasonic ROS parser should filter DIST and use matching sensor count; ignore STATUS lines. STATUS fields: mode, safety flags, fault flags, battery mV, feedback mask, battery in 0.1 V, M1/M2 current in 0.1 A, M1/M2 controller temperature in °C.

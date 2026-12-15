@@ -3,8 +3,8 @@
 #include <stdint.h>
 #include "esp_err.h"
 
-// One to four direct-wired sensors. Only the sensor count differs between tests.
-#define ULTRASONIC_SENSOR_COUNT 4
+// One to three direct-wired sensors. D0/D1 are reserved for motor UART.
+#define ULTRASONIC_SENSOR_COUNT 3
 #define ULTRASONIC_MIN_DISTANCE_M 0.02f
 #define ULTRASONIC_MAX_DISTANCE_M 4.0f
 typedef struct {

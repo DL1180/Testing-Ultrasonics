@@ -1,4 +1,5 @@
 #include "diagnostic_config.h"
+#include "io_sabertooth.h"
 
 #if SABERTOOTH_DIAGNOSTIC == 0
 
@@ -6,7 +7,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_timer.h"
-#include "io_sabertooth.h"
 
 // Stationary diagnostic only: never request nonzero motor output.
 void app_main(void)
@@ -54,11 +54,11 @@ void app_main(void)
         .flow_ctrl=UART_HW_FLOWCTRL_DISABLE,.source_clk=UART_SCLK_DEFAULT
     };
     ESP_ERROR_CHECK(uart_param_config(UART_NUM_1,&cfg));
-    // The alternate pins affect loopback only. Raw feedback stays on D6/D7.
+    // Raw feedback uses the shared motor UART. Loopback can override the pins.
 #if SABERTOOTH_DIAGNOSTIC == 2
     const int tx_gpio = LOOPBACK_TX_GPIO, rx_gpio = LOOPBACK_RX_GPIO;
 #else
-    const int tx_gpio = 43, rx_gpio = 44;
+    const int tx_gpio = SABERTOOTH_TX_GPIO, rx_gpio = SABERTOOTH_RX_GPIO;
 #endif
     ESP_ERROR_CHECK(uart_set_pin(UART_NUM_1,tx_gpio,rx_gpio,UART_PIN_NO_CHANGE,UART_PIN_NO_CHANGE));
     ESP_ERROR_CHECK(uart_driver_install(UART_NUM_1,256,0,0,NULL,0));

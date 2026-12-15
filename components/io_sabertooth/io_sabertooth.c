@@ -3,8 +3,6 @@
 #include <stddef.h>
 #include "sabertooth_internal.h"
 
-#define SABERTOOTH_TX_GPIO    43
-#define SABERTOOTH_RX_GPIO    44
 #define SABERTOOTH_BAUD       9600
 #define SABERTOOTH_ADDRESS    128
 
