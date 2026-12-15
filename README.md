@@ -16,7 +16,7 @@ There is **one final firmware** at the repository root. The tests are separate t
 | 2 | Check wiring, power and Sabertooth settings | Prevent hardware damage and unexpected motion |
 | 3 | Flash final firmware and run stationary tests | Check sensors, driver feedback and USB in one upload |
 | 4 | Run motor test and calibrate | Learn which motor is which and how it responds |
-| 5 | Flash final firmware again; integrate ROS | Verify movement, stopping and navigation |
+| 5 | Flash final firmware again; prove autonomous movement | Verify Pi commands, then Nav2 goal, then app destination |
 
 The Sabertooth and sensor diagnostics are **optional**. Use them only if step 3 fails. You do not need to change Sabertooth DIP switches between tests.
 
@@ -298,9 +298,15 @@ In `components/safety/safety.h`, validate STOP_DISTANCE_M and CLEAR_DISTANCE_M a
 
 ENABLE_MOTOR_OUTPUT and HARDWARE_COMMISSIONED remain 0 until the team completes the safety review and approves physical movement. Valid calibration, clear/valid sensors, all driver feedback, fresh commands and explicit rearm are also required. Do not use flags to bypass failed checks.
 
-## 5. Return to final firmware and ROS
+## 5. Prove autonomous movement — final firmware + Raspberry Pi
 
-After the motor test and calibration, **flash the root project again**. Do not leave motor_motion on the board. Stop and isolate motor power before flashing.
+The goal is not just to spin the motors. The goal is to select a destination, have the Pi plan a route, and have the ESP32 execute the movement safely.
+
+The ESP32 does not plan a route itself. Nav2 on the Pi plans and controls the route. The Pi's serial bridge sends velocity commands to the ESP32. The ESP32 calculates the two motor outputs and applies its safety checks. The Sabertooth drives the motors.
+
+### Step 5A — Return to the final firmware
+
+After motor calibration, isolate motor power and close the serial monitor. Flash the root project again:
 
 ```bash
 cd ~/Testing-Ultrasonics
@@ -308,9 +314,70 @@ pio run
 pio run -t upload --upload-port "$PORT"
 ```
 
-For final integration, connect the ESP32 USB to the Pi, identify its serial port again and run the team's verified ROS bridge. No switch changes. The bench-test keys do not work in final firmware; it expects binary velocity packets from the Pi. The ROS bridge is not provided or verified here. Start with disabled zero commands. Only after the required safety review and successful stationary checks should the team perform guarded integration. If the chair does not move, inspect the safety flags, feedback and calibration; do not bypass an interlock.
+The bench-test keys no longer work. No DIP switch changes or repeated DEScribe configuration are needed. Keep output inhibited until qualified approval and all commissioning conditions in section 4 are satisfied.
 
-Before guarded movement, repeat stationary checks. Test correct direction, turns, zero velocity, obstacle/invalid/stale readings, lost USB commands, lost driver feedback, cancellation, reset/rearm, independent emergency stop, power failure and physical stopping/holding. No unexpected restart is acceptable. Do not proceed to occupied operation without system safety validation.
+### Step 5B — Check the Pi before moving
+
+Connect the XIAO USB to the Pi. Identify its serial device again. The port on the Pi may differ from the port on the laptop.
+
+On the Pi (ROS 2 Jazzy):
+```bash
+source /opt/ros/jazzy/setup.bash
+ls /dev/ttyACM* /dev/ttyUSB* 2>/dev/null
+ros2 node list
+ros2 topic list -t
+ros2 action list -t
+```
+
+Start the team's existing wheelchair bringup and serial bridge using its own launch instructions. Source the team's workspace overlay if required. This ESP32 repository does not contain that launch file or bridge; obtain the exact package, launch command and map path from the Pi/ROS teammate. Do not substitute a generic robot launch file.
+
+With motor power isolated, verify the bridge is the only process accessing the ESP32 port. Check that it receives DIST and STATUS, sends valid disabled zero commands and converts the velocity units correctly. Check the actual command topic name and type (often /cmd_vel; confirm in the topic list):
+```bash
+ros2 topic info /cmd_vel -v
+ros2 topic echo /cmd_vel
+```
+
+These commands inspect an existing topic; they do not cause movement. Substitute the real topic if different. Verify command publisher/subscriber connections. Check map, LiDAR scan, TF and odometry/localization sources. The ESP32 does not provide wheel encoder odometry; the Pi team must supply a working localization/odometry solution.
+
+### Step 5C — Prove that the final firmware follows movement commands
+
+This is different from the motor pulse test. The goal is to verify the complete Pi → ESP32 → Sabertooth → motors path.
+
+Proceed only after the independent stop and holding/braking arrangements, calibration, power limits and fault responses have been validated by qualified personnel. Use an empty chair, supervised lifted wheels and a verified bridge. Confirm stopped startup, then perform the approved guarded command tests through the bridge.
+
+| Test | Pass condition |
+|---|---|
+| Zero command | Both wheels remain stopped |
+| Forward / reverse | Both wheels rotate in the correct physical direction |
+| Left / right turn | Relative wheel directions/speeds are correct |
+| Return to zero | Wheels stop as specified by the validated stopping procedure |
+| Cancel / disconnect / obstacle or invalid sensor | Motion is inhibited, independent stop available, no unexpected restart |
+
+Use the verified Pi bridge for movement requests, not the stationary test_usb.py script (it sends only disabled zero commands). The bench test proves motor channels; this step proves integrated motor control. A successful lifted-wheel test does not establish loaded performance. If anything fails, stop and diagnose; do not weaken interlocks.
+
+### Step 5D — Prove navigation to a destination
+
+Only after the supervised physical stopping and integrated motion checks pass, use a controlled, restricted test area with no occupant or bystanders and qualified supervision. Verify the actual map, localization, costmap, obstacle coverage, permitted speed and independent stop. Start with a short straight route before a turn or longer route.
+
+1. Load the team's saved LiDAR map and launch localization and Nav2.
+2. In RViz, confirm the chair is located correctly. Set the initial pose using 2D Pose Estimate if required by the localization setup.
+3. Choose a nearby goal using Nav2 Goal. First verify the plan and command flow without motor power. Then conduct the approved unoccupied navigation trial.
+4. Observe actual chair movement and compare it with the planned route. Confirm the chair stops at the goal. Record position error and any intervention.
+5. Verify cancellation, obstacle response and controlled loss-of-command behavior in separate approved trials. Use a suitable test object, not a person. Do not resume automatically after a fault.
+6. Repeat with a route involving a turn. Once RViz navigation passes, select the same saved destination in the wheelchair app and verify that it sends the goal, that Nav2 completes it, and that the app reports arrival.
+
+Use the [Nav2 Jazzy documentation](https://docs.nav2.org/jazzy/) for the navigation interface. The Pi launch configuration and app commands must come from the team's actual project. This repo cannot establish their readiness.
+
+### What counts as proof?
+
+| Result | What it proves |
+|---|---|
+| Individual wheel responds | Motor driver and wiring work for that tested request |
+| Both wheels respond to Pi commands | Integrated low-level motion works under the tested conditions |
+| Nav2 reaches a goal without manual steering | Autonomous navigation demonstrated in that test area |
+| App destination reaches goal and reports arrival | End-to-end project demo demonstrated |
+
+Record each result separately. Do not call a motor pulse or a successful compile autonomous navigation. The final milestone requires a physical goal reached without manual steering, with stopping and fault handling verified. This is not certification for occupied use.
 
 ### ROS interface
 
@@ -362,6 +429,7 @@ Safety bits: 1 obstacle, 2 invalid sensor, 8 timeout, 16 invalid mode, 32 latche
 - [ ] Motor channel/direction and calibration recorded.
 - [ ] Root firmware re-flashed after tests.
 - [ ] Guarded integrated motion, fault responses and stopping verified.
-- [ ] Pi bridge and navigation verified.
+- [ ] Pi bridge verified; unoccupied Nav2 straight route and turn demonstrated.
+- [ ] App destination selection and arrival verified.
 
 Keep measured results with the team. The host tests do not test the full main loop, stale sensor acquisition or physical braking. No build, successful physical movement or safety certification is claimed by this README.
