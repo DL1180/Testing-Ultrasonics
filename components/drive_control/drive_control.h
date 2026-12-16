@@ -3,5 +3,6 @@
 #include <stdint.h>
 
 bool drive_control_ready(void);
-void drive_calculate(int16_t linear_mmps, int16_t angular_mradps,
-                     int16_t *motor1, int16_t *motor2);
+// Individual normalized left/right requests, signed thousandths [-1000,1000].
+void drive_calculate_wheels(int16_t left_milli, int16_t right_milli,
+                            int16_t *motor1, int16_t *motor2);

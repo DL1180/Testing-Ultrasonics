@@ -15,13 +15,11 @@ void app_main(void)
         io_ultrasonic_update();
         int64_t now = esp_timer_get_time();
         if (now >= next_print) {
-            printf("DIST");
             for (unsigned i = 0; i < SENSOR_COUNT; ++i) {
                 ultrasonic_reading_t r = {0};
                 io_ultrasonic_get(i, &r);
-                printf(",%.3f", r.valid ? r.distance_m : -1.0f);
+                printf("DIST%u,%.3f\n", i, r.valid ? r.distance_m : -1.0f);
             }
-            printf("\n");
             next_print = now + 150000;
         }
         vTaskDelay(1);

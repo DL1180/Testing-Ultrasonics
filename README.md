@@ -6,7 +6,7 @@ This is the firmware for our direct-wired XIAO ESP32-S3 Plus. The Raspberry Pi r
 
 There is **one final firmware** at the repository root. The tests are separate tools for checking hardware and software.
 
-**Handoff status:** ready for initial commissioning, not validated for occupied use. Build results and hardware test results have not been confirmed. Motor movement is disabled in the default configuration. The team must verify the independent stop circuit, driver timeout, braking/holding, power system and motor calibration before powered motion. Never use software flags or DIP switches to bypass a failed safety check.
+**Handoff status:** ready for initial commissioning, not validated for occupied use. Host unit tests pass for USB parsing, wheel-command conversion, and safety logic. The updated ESP32 build and hardware integration have not yet been verified. Motor movement is disabled in the default configuration. The team must verify the independent stop circuit, driver timeout, braking/holding, power system and motor calibration before powered motion. Never use software flags or DIP switches to bypass a failed safety check.
 
 ### What to do, in order
 
@@ -68,7 +68,7 @@ python3 tests/run_unit_tests.py
 pio run
 ```
 
-The first command checks drive calculations and safety logic on the computer. It uses temporary test values, not the wheelchair's real calibration. Expect PASS drive and PASS safety. The second command builds the full ESP32 firmware. Expect SUCCESS. Fix failures before continuing.
+The first command checks USB command parsing, wheel-command calculations, safety logic and explicit stop/rearm on the computer. It uses temporary test values, not the wheelchair's real calibration. Expect all host unit tests to pass. The second command builds the full ESP32 firmware. Expect SUCCESS. Fix failures before continuing.
 
 ### Connect the ESP32
 
@@ -113,7 +113,7 @@ Keep motor power disconnected while wiring or flashing. For stationary driver fe
 
 ### GPIO wiring
 
-The motor UART now uses D0/D1 (GPIO1/2), which the board owner reports are working. Do not connect ultrasonics to these pins. The previous US2/US3/US4 pairs become US1/US2/US3 in the DIST output; confirm their physical positions with the ROS teammate. The firmware supports 1–3 sensors on this wiring plan. Before motion, validate the coverage of the three installed sensors and the other safety prerequisites. The new Sabertooth communication path has not yet been verified with the physical driver.
+The motor UART now uses D0/D1 (GPIO1/2), which the board owner reports are working. Do not connect ultrasonics to these pins. The previous US2/US3/US4 pairs become DIST0/DIST1/DIST2 in the output; confirm their physical positions with the ROS teammate. The firmware supports 1–3 sensors on this wiring plan. Before motion, validate the coverage of the three installed sensors and the other safety prerequisites. The board owner has reported successful serial feedback and bench motor response on GPIO1/2. Repeat the final firmware checks below; those bench results do not prove integrated autonomous movement.
 
 | Device | Signal | XIAO pin | GPIO |
 |---|---|---|---|
@@ -189,7 +189,7 @@ pio run -t upload --upload-port "$PORT"
 pio device monitor --port "$PORT"
 ```
 
-**Check sensors:** expect lines such as `DIST,0.350,0.620,1.250`. Each value is meters, in sensor order. -1.000 means invalid. Move a target to measured distances. Check the corresponding column, interference and missing readings. Three sensors refresh individually at about 5.1 Hz maximum; the 10 Hz output can repeat values.
+**Check sensors:** expect separate lines such as `DIST0,0.350`, `DIST1,0.620` and `DIST2,1.250`. Each distance is in meters. The index identifies the sensor, starting at 0; -1.000 means invalid. Move a target to measured distances. Check the corresponding index, interference and missing readings. Three sensors refresh individually at about 5.1 Hz maximum; the 10 Hz output can repeat values.
 
 **Check driver:** inspect STATUS records (format below). Feedback mask 31 means all five readings are valid. Compare voltage, current and temperature against reference instruments or DEScribe. Zero values with an invalid mask are not measurements. Startup timeout and inhibit flags are expected with no Pi commands.
 
@@ -202,7 +202,7 @@ python -m pip install pyserial
 python tests/test_usb.py "$PORT" --motors-disconnected
 ```
 
-Expect PASS for valid disabled commands, bad checksum/version rejection, timeout and neutral reset. This script sends no movement or enable commands. It does not prove successful rearm. For read-only telemetry later, run `python tools/read_status.py "$PORT"`. Close the reader before ROS uses the port.
+Expect PASS for indexed DIST records, valid zero commands, malformed/non-finite command rejection, timeout and RESET parsing. The test defaults to three sensors; use `--sensors 1` or `--sensors 2` if the firmware was built for fewer. This script never sends ARM or a nonzero command. It does not prove physical movement or successful arming. For read-only telemetry later, run `python tools/read_status.py "$PORT"`. Close the reader before ROS uses the port.
 
 If all checks pass, skip the following diagnostics. If one fails, fix it before moving on.
 
@@ -238,7 +238,7 @@ pio run -t upload --upload-port "$PORT"
 pio device monitor --port "$PORT"
 ```
 
-Compare readings with known distances and check column order. Power down before changing sensor wiring. Reflash the root firmware after any optional test and repeat stationary checks.
+Compare readings with known distances and check sensor indexes. Power down before changing sensor wiring. Reflash the root firmware after any optional test and repeat stationary checks.
 
 ## 4. Once the motors are connected
 
@@ -280,7 +280,7 @@ The monitor reports ARMED, ACCEPTED or REJECTED. `enable=0` means the bench inte
 
 After qualified approval, use the independent stop circuit and the commissioned bench test under supervision. Test one channel at a time. Each request requires a fresh arm. The test sends a nominal 300 ms pulse at an intentionally small command magnitude of 3/127 (previously 8/127), then requests zero. This is open-loop output, not a measured or guaranteed speed; a motor may not start at this setting. Do not increase it to bypass a fault or missing protection. Valid driver feedback is required. Record whether the correct motor responds and its directional polarity; verify actual wheel direction again after installation. If a motor or wheel moves unexpectedly or fails to stop, use the independent stop, isolate power and investigate. The x key is not an independent emergency stop.
 
-Do not run these keys in the final firmware; it accepts binary commands from the Pi instead. There is no need to change DIP switches between the two programs.
+Do not run these keys in the final firmware; it accepts ASCII wheel commands from the Pi instead. There is no need to change DIP switches between the two programs.
 
 ### After the motor test
 
@@ -307,7 +307,7 @@ ENABLE_MOTOR_OUTPUT and HARDWARE_COMMISSIONED remain 0 until the team completes 
 
 The goal is not just to spin the motors. The goal is to select a destination, have the Pi plan a route, and have the ESP32 execute the movement safely.
 
-The ESP32 does not plan a route itself. Nav2 on the Pi plans and controls the route. The Pi's serial bridge sends velocity commands to the ESP32. The ESP32 calculates the two motor outputs and applies its safety checks. The Sabertooth drives the motors.
+The ESP32 does not plan a route itself. Nav2 on the Pi plans and controls the route. The Pi teammate's motor-controller node converts navigation commands into normalized left/right wheel requests and sends them over USB. The ESP32 maps these to Sabertooth outputs, applies calibrated estimated speed limits and enforces its safety checks. The Sabertooth drives the motors.
 
 ### Step 5A — Return to the final firmware
 
@@ -334,9 +334,9 @@ ros2 topic list -t
 ros2 action list -t
 ```
 
-Start the team's existing wheelchair bringup and serial bridge using its own launch instructions. Source the team's workspace overlay if required. This ESP32 repository does not contain that launch file or bridge; obtain the exact package, launch command and map path from the Pi/ROS teammate. Do not substitute a generic robot launch file.
+Start the team's existing wheelchair bringup and serial bridge using its own launch instructions. Source the team's workspace overlay if required. This ESP32 repository does not contain that launch file or bridge. Obtain the exact package, launch command and map path from the Pi/ROS teammate. The ESP32 now matches their indexed distance records and normalized M commands; the Pi node must also implement the guarded STOP/RESET/ARM sequence in the ROS interface section before motion can work. Do not substitute a generic robot launch file.
 
-With motor power isolated, verify the bridge is the only process accessing the ESP32 port. Check that it receives DIST and STATUS, sends valid disabled zero commands and converts the velocity units correctly. Check the actual command topic name and type (often /cmd_vel; confirm in the topic list):
+With motor power isolated, verify the bridge is the only process accessing the ESP32 port. Check that it receives indexed DIST and STATUS, sends valid `M:0,0` commands, and converts navigation velocities into normalized left/right wheel requests. Verify it can intentionally stop, reset and arm according to the interface below. Check the actual command topic name and type (often /cmd_vel; confirm in the topic list):
 ```bash
 ros2 topic info /cmd_vel -v
 ros2 topic echo /cmd_vel
@@ -358,7 +358,7 @@ Proceed only after the independent stop and holding/braking arrangements, calibr
 | Return to zero | Wheels stop as specified by the validated stopping procedure |
 | Cancel / disconnect / obstacle or invalid sensor | Motion is inhibited, independent stop available, no unexpected restart |
 
-Use the verified Pi bridge for movement requests, not the stationary test_usb.py script (it sends only disabled zero commands). The bench test proves motor channels; this step proves integrated motor control. A successful lifted-wheel test does not establish loaded performance. If anything fails, stop and diagnose; do not weaken interlocks.
+Use the verified Pi bridge for movement requests, not the stationary test_usb.py script (it sends only zero commands and never ARM). The bench test proves motor channels; this step proves integrated motor control. A successful lifted-wheel test does not establish loaded performance. If anything fails, stop and diagnose; do not weaken interlocks.
 
 ### Step 5D — Prove navigation to a destination
 
@@ -384,20 +384,47 @@ Use the [Nav2 Jazzy documentation](https://docs.nav2.org/jazzy/) for the navigat
 
 Record each result separately. Do not call a motor pulse or a successful compile autonomous navigation. The final milestone requires a physical goal reached without manual steering, with stopping and fault handling verified. This is not certification for occupied use.
 
-### ROS interface
+### ROS interface (partner-compatible USB protocol)
 
-The Pi owns one serial connection. It converts ROS velocity requests (m/s, rad/s) into signed mm/s and mrad/s. It must not resend stale navigation commands. Other ROS nodes receive data through that bridge, not competing USB readers.
+The Raspberry Pi owns one USB serial connection at 115200 baud. The ESP32 is not a native ROS node. The Pi teammate's node translates ROS messages to/from this serial interface. Only one process may open the port; publish received data to ROS topics rather than running two serial readers.
 
-**Pi to ESP32:** binary `AA TYPE LENGTH PAYLOAD XOR`. Type 01, length 7, payload little-endian `<BBBhh`: version 1, mode 2, flags, linear_mmps, angular_milliradps. XOR covers header and payload. Flags bit 0 = enable, bit 1 = reset. Timeout 250 ms. For guarded integration, the documented sequence is disabled neutral reset, separate enabled neutral frame, then fresh commands (at least 10 Hz). No automatic rearm. Cancel with disabled neutral. The current stationary USB test does not verify successful rearm or physical motion.
+**Pi to ESP32:** Send newline-terminated ASCII. The left and right values are independent normalized requests, from -1.0 to +1.0. Positive means forward after motor orientation is calibrated. Both separators below are accepted:
 
-**ESP32 to Pi:** ASCII lines. Original ultrasonic_2 format preserved:
 ```text
-DIST,0.350,0.620,1.250
+M:0,0
+M:0.2,0.2
+M,0.2,-0.2
+```
+
+These nonzero examples describe the protocol, not a procedure to energize the chair. Values represent fractions of the ESP32's commissioned MOTOR_OUTPUT_LIMIT, not measured wheel speed or a percentage of the driver's full capacity. Verified wheel orientation, measured calibration and safety limits are still required. Keep the default motion-inhibited configuration until commissioning is complete.
+
+The Pi node must send fresh commands at least 10 Hz. A missing valid command for 250 ms, an invalid command, sensor/driver failure or obstacle latches motion off. Do not resend stale ROS commands. Ordinary M commands (including zero) cannot arm or clear a latch. `STOP` immediately requests zero and latches motion off; `M:0,0` requests zero but is not a replacement for STOP on cancellation/fault.
+
+**Required Pi-side safety integration:** the partner's M command format is supported, but their node must also support the following operator-approved sequence. It is deliberately not automatic:
+
+1. Send `STOP\n` and pause normal M traffic. Confirm that the firmware reports inhibited/latched and the verified hardware stop arrangements are available.
+2. Following intentional approval to rearm, send `RESET\n`. Wait for STATUS safety flag bit value 4 (reset ready); the output remains inhibited.
+3. Send `ARM\n` separately before the 250 ms command deadline. Confirm the latched and inhibited flags clear. ARM alone never requests motor movement.
+4. Only then resume fresh M requests. Send STOP on cancellation, shutdown or loss of valid upstream commands. After a fault or timeout, require a new intentional approval; never automatically reset/rearm.
+
+Every command ends in a newline. The stationary USB test does not send ARM or nonzero commands; the host tests cover the software gate. The new protocol is not backward-compatible with the previous binary Pi command format.
+
+**ESP32 to Pi:** The partner's indexed distance format is used. Example for three configured sensors:
+
+```text
+DIST0,0.350
+DIST1,0.620
+DIST2,1.250
 STATUS,2,104,0,24500,31,245,0,0,25,25
 ```
-Example only. DIST contains exactly the configured sensor count in meters. Invalid is -1.000. The ultrasonic ROS parser should filter DIST and use matching sensor count; ignore STATUS lines. STATUS fields: mode, safety flags, fault flags, battery mV, feedback mask, battery in 0.1 V, M1/M2 current in 0.1 A, M1/M2 controller temperature in °C.
 
-Safety bits: 1 obstacle, 2 invalid sensor, 8 timeout, 16 invalid mode, 32 latched, 64 inhibited. Fault bits: 1 motor interface failure, 4 ultrasonic interface failure, 8 missing feedback. Feedback mask bits 0–4 correspond to the five readings; all valid = 31. The ESP32 does not provide encoder odometry or native ROS topics.
+Each DIST line contains one sensor index (0 through INSTALLED_SENSORS-1) and one distance in meters. Change INSTALLED_SENSORS in main/config.h to 1, 2 or 3 and match that count and physical locations in the ROS node. Invalid distance is -1.000; the Pi must treat it as invalid, not a clear path. This replaces the old single-line DIST format; archived ultrasonic programs are unchanged.
+
+STATUS fields: mode, safety flags, fault flags, battery mV, feedback mask, battery in 0.1 V, M1/M2 current in 0.1 A, M1/M2 controller temperature in °C.
+
+Safety bits: 1 obstacle, 2 invalid sensor, 4 reset ready, 8 timeout, 16 no valid command/mode, 32 latched, 64 inhibited. Fault bits: 1 motor interface failure, 4 ultrasonic interface failure, 8 missing feedback. Feedback mask bits 0–4 correspond to the five readings; all valid = 31.
+
+This interface does not add encoders or slip detection to the ESP32. The teammate's actual ROS node/encoder interface must be integrated and tested on the Pi. Until then wheel speed is an open-loop estimate, not feedback control.
 
 ## Where the code is
 

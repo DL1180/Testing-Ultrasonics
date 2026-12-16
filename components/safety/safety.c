@@ -25,3 +25,36 @@ uint8_t safety_check(const ultrasonic_reading_t readings[ULTRASONIC_SENSOR_COUNT
            (timeout ? SAFETY_TIMEOUT : 0) |
            (!mode_valid ? SAFETY_MODE : 0);
 }
+
+void safety_gate_update(motion_gate_t *gate, bool healthy,
+                        bool expired_before_poll, bool stop_requested,
+                        motion_event_t event)
+{
+    if (!healthy || expired_before_poll || stop_requested) {
+        gate->latched = true;
+        gate->reset_ready = false;
+    }
+    if (!healthy) return;
+    switch (event) {
+    case MOTION_EVENT_RESET:
+        gate->latched = true;
+        gate->reset_ready = true;
+        break;
+    case MOTION_EVENT_ARM:
+        // STOP/RESET in the same poll, or expiration, cannot arm.
+        gate->latched = !(gate->latched && gate->reset_ready &&
+                          !expired_before_poll && !stop_requested);
+        gate->reset_ready = false;
+        break;
+    case MOTION_EVENT_STOP:
+        gate->latched = true;
+        gate->reset_ready = false;
+        break;
+    case MOTION_EVENT_MOTORS:
+        // Ordinary wheel traffic never arms. Pause it during RESET/ARM.
+        gate->reset_ready = false;
+        break;
+    default:
+        break;
+    }
+}

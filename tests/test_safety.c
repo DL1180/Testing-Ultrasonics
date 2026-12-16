@@ -43,5 +43,44 @@ int main(void)
     assert(safety_check(r,ULTRASONIC_SENSOR_COUNT-1,false,true)==0);
     assert(safety_check(r,ULTRASONIC_SENSOR_COUNT,false,true)&SAFETY_INVALID);
     puts("PASS safety: startup, obstacle, hysteresis, invalid, timeout, mode, count");
+
+    // Exercise the actual gate used by main, independent of electrical hardware.
+    motion_gate_t gate = {.latched=true};
+    safety_gate_update(&gate,true,false,false,MOTION_EVENT_MOTORS);
+    assert(gate.latched && !gate.reset_ready); // normal wheel data cannot arm
+    safety_gate_update(&gate,true,false,false,MOTION_EVENT_ARM);
+    assert(gate.latched && !gate.reset_ready); // ARM alone cannot arm
+    safety_gate_update(&gate,true,true,true,MOTION_EVENT_RESET);
+    assert(gate.latched && gate.reset_ready);
+    safety_gate_update(&gate,true,false,false,MOTION_EVENT_MOTORS);
+    assert(gate.latched && !gate.reset_ready); // pause wheel stream during reset/arm
+    safety_gate_update(&gate,true,false,true,MOTION_EVENT_RESET);
+    assert(gate.reset_ready);
+    safety_gate_update(&gate,true,false,true,MOTION_EVENT_ARM);
+    assert(gate.latched && !gate.reset_ready); // STOP/RESET + ARM in one poll
+    safety_gate_update(&gate,true,false,true,MOTION_EVENT_RESET);
+    safety_gate_update(&gate,true,false,false,MOTION_EVENT_ARM);
+    assert(!gate.latched && !gate.reset_ready);
+    safety_gate_update(&gate,true,false,false,MOTION_EVENT_MOTORS);
+    assert(!gate.latched);
+    safety_gate_update(&gate,false,false,false,MOTION_EVENT_MOTORS);
+    assert(gate.latched && !gate.reset_ready); // obstacle/feedback/etc fault
+    safety_gate_update(&gate,true,false,false,MOTION_EVENT_MOTORS);
+    assert(gate.latched); // fault clearing cannot restart
+    safety_gate_update(&gate,true,false,true,MOTION_EVENT_RESET);
+    safety_gate_update(&gate,true,true,false,MOTION_EVENT_ARM);
+    assert(gate.latched && !gate.reset_ready); // reset expired
+    safety_gate_update(&gate,false,false,true,MOTION_EVENT_RESET);
+    assert(gate.latched && !gate.reset_ready); // unhealthy reset rejected
+    safety_gate_update(&gate,true,false,true,MOTION_EVENT_RESET);
+    safety_gate_update(&gate,true,false,false,MOTION_EVENT_ARM);
+    assert(!gate.latched);
+    safety_gate_update(&gate,true,false,true,MOTION_EVENT_MOTORS);
+    assert(gate.latched); // STOP/invalid followed by M in same poll
+    safety_gate_update(&gate,true,false,true,MOTION_EVENT_RESET);
+    safety_gate_update(&gate,true,false,false,MOTION_EVENT_ARM);
+    safety_gate_update(&gate,true,true,false,MOTION_EVENT_MOTORS);
+    assert(gate.latched); // loss of communication even if traffic has returned
+    puts("PASS safety gate: explicit reset/arm, timeout, stop and no automatic restart");
     return 0;
 }

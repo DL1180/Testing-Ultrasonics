@@ -13,7 +13,7 @@ def main():
                 line = raw.decode("ascii").strip()
             except UnicodeDecodeError:
                 continue
-            if line.startswith(("DIST,", "STATUS,")):
+            if line.startswith(("DIST0,", "DIST1,", "DIST2,", "STATUS,")):
                 print(line, flush=True)
 
 if __name__ == "__main__":
