@@ -274,6 +274,9 @@ The test accepts single characters in the serial monitor. It starts at zero. The
 | 1 / 2 | M1 positive / negative |
 | 3 / 4 | M2 positive / negative |
 | x | Request zero output |
+| ? | Request zero output, disarm and print status |
+
+The monitor reports ARMED, ACCEPTED or REJECTED. `enable=0` means the bench interlock is active; `arm_valid=0` means the arm request expired or was not made; `feedback=31/31` means all five driver readings are fresh and valid; `fault=1` means a UART write fault has latched. An ACCEPTED message confirms only the ESP32 accepted the requested motor output, not actual movement. If accepted but no movement occurs, isolate motor power and check the driver hardware stop inputs, power, wiring and motor setup rather than increasing output blindly. The `?` key provides status without requesting movement.
 
 After qualified approval, use the independent stop circuit and the commissioned bench test under supervision. Test one channel at a time. Each request requires a fresh arm. The test sends a nominal 300 ms pulse at an intentionally small command magnitude of 3/127 (previously 8/127), then requests zero. This is open-loop output, not a measured or guaranteed speed; a motor may not start at this setting. Do not increase it to bypass a fault or missing protection. Valid driver feedback is required. Record whether the correct motor responds and its directional polarity; verify actual wheel direction again after installation. If a motor or wheel moves unexpectedly or fails to stop, use the independent stop, isolate power and investigate. The x key is not an independent emergency stop.
 
