@@ -6,10 +6,10 @@
 #include "esp_timer.h"
 #include "io_sabertooth.h"
 
-// Independent lifted-wheel bench test only. Default is read-only/zero.
+// Secured unloaded-motor or lifted-wheel bench test only. Default is zero.
 // Set to 1 only after independent stop, timeout, wiring and power checks.
 #define BENCH_MOTION_VERIFIED 0
-#define TEST_OUTPUT 8
+#define TEST_OUTPUT 3 // Small open-loop command (3/127); not a measured speed.
 #define PULSE_US 300000LL
 
 void app_main(void)
@@ -22,6 +22,10 @@ void app_main(void)
     bool armed=false, fault=false;
     const char menu[]="a=arm one pulse, 1/2=M1 +/- , 3/4=M2 +/- , x=stop; 300ms max\r\n";
     usb_serial_jtag_write_bytes(menu,sizeof(menu)-1,0);
+#if !BENCH_MOTION_VERIFIED
+    const char status[]="MOTION INHIBITED: bench safety review required.\r\n";
+    usb_serial_jtag_write_bytes(status,sizeof(status)-1,0);
+#endif
     while (1) {
         int64_t now=esp_timer_get_time();
         unsigned char c;

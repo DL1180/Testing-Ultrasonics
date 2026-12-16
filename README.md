@@ -247,7 +247,7 @@ Do this after the stationary tests pass. The purpose is to identify the motor ch
 ### Before applying motor power
 
 1. Isolate battery power. Connect each brushed motor to its own Sabertooth output pair (M1A/M1B and M2A/M2B) according to the verified wiring plan. Record which wheel is connected to each channel.
-2. Securely raise the drive wheels. Keep the wheelchair unoccupied and clear of people.
+2. If testing detached motors, secure the motor housings to a suitable fixture and keep the shafts and couplings clear. If mounted on the wheelchair instead, securely raise the drive wheels. Keep the wheelchair unoccupied and clear of people.
 3. Confirm the independent stop circuit, driver timeout, motor ratings, battery protection and braking/holding arrangements with the responsible qualified team member. If any are missing, stop here. A zero motor command is not a holding brake.
 4. Leave the Sabertooth DIP switches and DEScribe settings unchanged. The motor test uses the same serial settings as the feedback test.
 
@@ -264,7 +264,7 @@ pio device monitor --port "$PORT"
 
 This loads the bench test, not the autonomous firmware. The default BENCH_MOTION_VERIFIED=0 in tests/motor_motion/main/main.c keeps motion disabled. The qualified team member must approve the bench configuration after verifying the prerequisites. Rebuild and flash after any approved edit. Never use the flag to work around a failed safety check.
 
-### First movement — approved lifted-wheel bench test only
+### First movement — approved secured unloaded-motor or lifted-wheel bench test only
 
 The test accepts single characters in the serial monitor. It starts at zero. The menu is printed once on startup. If missed, isolate motor power before resetting the ESP32.
 
@@ -275,7 +275,7 @@ The test accepts single characters in the serial monitor. It starts at zero. The
 | 3 / 4 | M2 positive / negative |
 | x | Request zero output |
 
-After qualified approval, use the independent stop circuit and the commissioned bench test under supervision. Test one channel at a time. Each request requires a fresh arm. The test sends a limited nominal 300 ms pulse and returns to zero. Valid driver feedback is required. Record whether the correct wheel responds and its forward polarity. If a wheel moves unexpectedly or fails to stop, use the independent stop, isolate power and investigate. The x key is not an independent emergency stop.
+After qualified approval, use the independent stop circuit and the commissioned bench test under supervision. Test one channel at a time. Each request requires a fresh arm. The test sends a nominal 300 ms pulse at an intentionally small command magnitude of 3/127 (previously 8/127), then requests zero. This is open-loop output, not a measured or guaranteed speed; a motor may not start at this setting. Do not increase it to bypass a fault or missing protection. Valid driver feedback is required. Record whether the correct motor responds and its directional polarity; verify actual wheel direction again after installation. If a motor or wheel moves unexpectedly or fails to stop, use the independent stop, isolate power and investigate. The x key is not an independent emergency stop.
 
 Do not run these keys in the final firmware; it accepts binary commands from the Pi instead. There is no need to change DIP switches between the two programs.
 
