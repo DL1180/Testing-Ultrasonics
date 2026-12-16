@@ -35,8 +35,8 @@ void app_main(void)
     int16_t a=0,b=0;
     int64_t end=0, next=0;
     bool armed=false, fault=false;
-    const char menu[]="a=arm one pulse, 1/2=M1 +/- , 3/4=M2 +/- , x=stop, ?=status/stop; 300ms max\r\n";
-    usb_serial_jtag_write_bytes(menu,sizeof(menu)-1,0);
+    const long long pulse_ms=PULSE_US/1000LL;
+    report("a=arm one pulse, 1/2=M1 +/- , 3/4=M2 +/- , x=stop, ?=status/stop; %lldms configured\r\n",pulse_ms);
 #if !BENCH_MOTION_VERIFIED
     const char status[]="MOTION INHIBITED: bench safety review required.\r\n";
     usb_serial_jtag_write_bytes(status,sizeof(status)-1,0);
@@ -69,7 +69,7 @@ void app_main(void)
                     b=c=='3'?TEST_OUTPUT:c=='4'?-TEST_OUTPUT:0;
                     end=now+PULSE_US; armed=false; next=0;
                     // This proves the ESP32 accepted the request, not physical movement.
-                    report("ACCEPTED: M1=%d M2=%d for 300ms\r\n",(int)a,(int)b);
+                    report("ACCEPTED: M1=%d M2=%d for %lldms\r\n",(int)a,(int)b,pulse_ms);
                 } else {
                     report("REJECTED: enable=%d arm_valid=%d feedback=%u/31 fault=%d\r\n",
                            BENCH_MOTION_VERIFIED,(int)(armed && now<end),mask,(int)fault);
