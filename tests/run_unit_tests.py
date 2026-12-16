@@ -55,6 +55,8 @@ def run():
         build_drive("invalid_calibration", {**fixture, "LEFT_SPEED_AT_LIMIT_MMPS":0}, ["-DTEST_DISABLED"])
         build("safety", [SAFETY/"safety.c", ROOT/"tests/test_safety.c"], [d, SAFETY, US])
         build("comms", [COMMS/"comms.c", ROOT/"tests/test_comms.c"], [d, COMMS])
+        build("partner_bench", [ROOT/"tests/motor_motion/main/partner_commands.c"],
+              [d, COMMS], ["-DPARTNER_BENCH_HOST_TEST"])
     print("All host unit test executables passed.")
 
 if __name__ == "__main__":

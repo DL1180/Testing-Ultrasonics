@@ -282,6 +282,42 @@ After qualified approval, use the independent stop circuit and the commissioned 
 
 Do not run these keys in the final firmware; it accepts ASCII wheel commands from the Pi instead. There is no need to change DIP switches between the two programs.
 
+### Optional alternative bench test — teammate's M commands
+
+Use this **instead of** the single-character motor bench test if you need to check the partner's serial instructions. It is one alternative source file (`tests/motor_motion/main/partner_commands.c`) compiled in the existing motor_motion project. It does not change the final firmware, require ROS or use ultrasonic sensors. The original keyboard test remains the default environment.
+
+With motor power isolated, build and flash the alternative:
+
+```bash
+cd ~/Testing-Ultrasonics/tests/motor_motion
+pio run -e partner_commands
+pio run -e partner_commands -t upload --upload-port "$PORT"
+pio device monitor --port "$PORT" --filter send_on_enter
+```
+
+If PORT is not already set, identify the USB port with `pio device list`. This monitor filter sends the complete line when Enter is pressed.
+
+Initially keep BENCH_MOTION_VERIFIED at 0 in partner_commands.c. Expect MOTION INHIBITED and check that ARM/M requests are rejected with the motors stationary. Before any powered bench motion, complete the independent stop, driver timeout, power, braking and fixturing checks in section 4 with the qualified team member. After approval only, use the approved bench configuration, rebuild and flash. The test also requires feedback mask 31/31 and a positive reported battery voltage; zero battery voltage or missing feedback inhibits movement.
+
+For an approved secured bench test, type ARM and press Enter, then enter one line within 3 seconds:
+
+| Command | Expected request |
+|---|---|
+| M:0.3,0 | M1 positive, M2 zero |
+| M:-0.3,0 | M1 negative, M2 zero |
+| M:0,0.3 | M1 zero, M2 positive |
+| M:0,-0.3 | M1 zero, M2 negative |
+| M:0.3,0.3 | Both positive |
+| M:0,0 | Zero and disarm |
+| STOP | Zero and disarm |
+
+Rearm intentionally for each new test, after confirming it is safe and the previous pulse stopped. Positive test direction means the driver's positive polarity; verify and record the actual wheel forward direction. Do not change motor wiring while energized. This test accepts both line formats (M: and M,) using the actual production USB parser.
+
+A single movement request ends when the 250 ms command watchdog expires. Repeated identical requests can maintain it only until the absolute 1.5 s session limit; changing the pair while active stops and disarms it. Values outside +/-0.300 are rejected and stop the session. The maximum output magnitude is 5/127, not 30% of full driver output; physical speed is not measured, and the unloaded motor may not start on a short low-output pulse. Do not increase output blindly. An ACCEPTED line proves the software accepted the command; visible rotation and measured physical stopping must be checked separately. If a motor moves unexpectedly, use the independent stop and isolate motor power.
+
+Do not use this test to drive the wheelchair, test a navigation goal, or bypass missing ultrasonic readings in the final code. The bench watchdog is a command timeout, not proof of physical stopping time. Once the bench test is finished, flash the root firmware again as in step 5A. The ROS node must use the final firmware's STOP/RESET/ARM sequence, not the bench ARM sequence.
+
+
 ### After the motor test
 
 Record the results and obtain measured wheel track, representative wheel speed and stopping distance using an approved supervised calibration procedure. The short motor pulses alone cannot measure steady-state speed or loaded stopping behavior. Do not guess calibration values.

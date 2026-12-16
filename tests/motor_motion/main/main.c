@@ -1,3 +1,4 @@
+#ifndef PARTNER_COMMAND_BENCH
 #include <stdio.h>
 #include <stdbool.h>
 #include <stdarg.h>
@@ -92,3 +93,4 @@ void app_main(void)
         vTaskDelay(1);
     }
 }
+#endif
