@@ -13,10 +13,12 @@
 _Static_assert(INSTALLED_SENSORS >= 1 && INSTALLED_SENSORS <= ULTRASONIC_SENSOR_COUNT,
                "Invalid sensor count");
 
-static motion_event_t to_event(pi_cmd_kind_t kind)
+static motion_event_t to_event(const pi_cmd_t *cmd)
 {
-    switch (kind) {
-    case PI_CMD_MOTORS: return MOTION_EVENT_MOTORS;
+    switch (cmd->kind) {
+    case PI_CMD_MOTORS:
+        return (!cmd->left_milli && !cmd->right_milli) ?
+            MOTION_EVENT_NEUTRAL : MOTION_EVENT_MOTORS;
     case PI_CMD_STOP: return MOTION_EVENT_STOP;
     case PI_CMD_RESET: return MOTION_EVENT_RESET;
     case PI_CMD_ARM: return MOTION_EVENT_ARM;
@@ -56,7 +58,7 @@ void app_main(void)
         bool healthy = !flags && motor_ok && us_ok && fb.valid_mask == 31 &&
                        HARDWARE_COMMISSIONED && drive_control_ready();
         safety_gate_update(&gate, healthy, expired_before_poll, stop,
-                           fresh ? to_event(cmd.kind) : MOTION_EVENT_NONE);
+                           fresh ? to_event(&cmd) : MOTION_EVENT_NONE);
 
         bool was_moving = m1 != 0 || m2 != 0;
         m1 = m2 = 0;

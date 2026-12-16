@@ -81,6 +81,42 @@ int main(void)
     safety_gate_update(&gate,true,false,false,MOTION_EVENT_ARM);
     safety_gate_update(&gate,true,true,false,MOTION_EVENT_MOTORS);
     assert(gate.latched); // loss of communication even if traffic has returned
-    puts("PASS safety gate: explicit reset/arm, timeout, stop and no automatic restart");
+    // Simplified partner interface: neutral M replaces the extra RESET.
+    gate = (motion_gate_t){.latched=true};
+    safety_gate_update(&gate,true,true,false,MOTION_EVENT_NEUTRAL);
+    assert(gate.latched && gate.reset_ready); // fresh normal zero after startup
+    safety_gate_update(&gate,true,false,false,MOTION_EVENT_NEUTRAL);
+    assert(gate.latched && gate.reset_ready); // repeated zero does not arm
+    safety_gate_update(&gate,true,false,false,MOTION_EVENT_ARM);
+    assert(!gate.latched && !gate.reset_ready);
+    safety_gate_update(&gate,true,false,false,MOTION_EVENT_MOTORS);
+    assert(!gate.latched); // no repeated ARM needed
+    safety_gate_update(&gate,true,false,false,MOTION_EVENT_NEUTRAL);
+    assert(!gate.latched && !gate.reset_ready); // normal stop, still armed
+    safety_gate_update(&gate,false,false,false,MOTION_EVENT_NEUTRAL);
+    assert(gate.latched && !gate.reset_ready); // fault latches even at zero
+    safety_gate_update(&gate,true,false,false,MOTION_EVENT_NEUTRAL);
+    assert(gate.latched && gate.reset_ready); // clear fault and zero never restart
+    safety_gate_update(&gate,true,false,false,MOTION_EVENT_MOTORS);
+    assert(gate.latched && !gate.reset_ready); // nonzero cancels readiness
+    safety_gate_update(&gate,true,false,false,MOTION_EVENT_ARM);
+    assert(gate.latched); // must intentionally arm from neutral
+    safety_gate_update(&gate,true,false,true,MOTION_EVENT_NEUTRAL);
+    assert(gate.latched && !gate.reset_ready); // STOP/invalid plus zero same poll
+    safety_gate_update(&gate,true,false,false,MOTION_EVENT_NEUTRAL);
+    assert(gate.reset_ready);
+    safety_gate_update(&gate,true,true,false,MOTION_EVENT_ARM);
+    assert(gate.latched && !gate.reset_ready); // stale zero cannot arm
+    safety_gate_update(&gate,true,false,false,MOTION_EVENT_NEUTRAL);
+    safety_gate_update(&gate,true,false,true,MOTION_EVENT_ARM);
+    assert(gate.latched && !gate.reset_ready); // STOP/invalid plus ARM
+    safety_gate_update(&gate,true,false,false,MOTION_EVENT_NEUTRAL);
+    safety_gate_update(&gate,true,false,false,MOTION_EVENT_ARM);
+    assert(!gate.latched);
+    safety_gate_update(&gate,true,true,false,MOTION_EVENT_NEUTRAL);
+    assert(gate.latched && gate.reset_ready); // timeout always disarms
+    safety_gate_update(&gate,true,false,false,MOTION_EVENT_MOTORS);
+    assert(gate.latched && !gate.reset_ready);
+    puts("PASS safety gate: neutral/arm, legacy reset, timeout, stop and no automatic restart");
     return 0;
 }

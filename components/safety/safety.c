@@ -50,8 +50,13 @@ void safety_gate_update(motion_gate_t *gate, bool healthy,
         gate->latched = true;
         gate->reset_ready = false;
         break;
+    case MOTION_EVENT_NEUTRAL:
+        // A normal (zero) M request can prepare the latch, but never clear it.
+        // A STOP or malformed command in this poll must not prepare rearm.
+        gate->reset_ready = gate->latched && !stop_requested;
+        break;
     case MOTION_EVENT_MOTORS:
-        // Ordinary wheel traffic never arms. Pause it during RESET/ARM.
+        // A nonzero M request cancels any pending rearm. It never arms.
         gate->reset_ready = false;
         break;
     default:

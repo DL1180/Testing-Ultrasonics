@@ -324,7 +324,7 @@ python3 tests/partner_bench_pulse.py /dev/ttyACM0 --motor 1
 
 Use the actual port if different. Python requires pyserial (same dependency as the stationary USB test). Choose `--reverse` for negative direction or `--motor 2` for the other channel, only in separately approved trials. Confirm physical stopping before proceeding. Ctrl+C requests STOP; the independent hardware stop remains required. This helper requires the updated 11/127 partner bench, not the final firmware. Do not use two serial readers simultaneously.
 
-Do not use this test to drive the wheelchair, test a navigation goal, or bypass missing ultrasonic readings in the final code. The bench watchdog is a command timeout, not proof of physical stopping time. Once the bench test is finished, flash the root firmware again as in step 5A. The ROS node must use the final firmware's STOP/RESET/ARM sequence, not the bench ARM sequence.
+Do not use this test to drive the wheelchair, test a navigation goal, or bypass missing ultrasonic readings in the final code. The bench watchdog is a command timeout, not proof of physical stopping time. Once the bench test is finished, flash the root firmware again as in step 5A. The ROS node must use the final firmware's neutral-then-ARM sequence, not the bench ARM sequence.
 
 
 ### After the motor test
@@ -379,7 +379,7 @@ ros2 topic list -t
 ros2 action list -t
 ```
 
-Start the team's existing wheelchair bringup and serial bridge using its own launch instructions. Source the team's workspace overlay if required. This ESP32 repository does not contain that launch file or bridge. Obtain the exact package, launch command and map path from the Pi/ROS teammate. The ESP32 now matches their indexed distance records and normalized M commands; the Pi node must also implement the guarded STOP/RESET/ARM sequence in the ROS interface section before motion can work. Do not substitute a generic robot launch file.
+Start the team's existing wheelchair bringup and serial bridge using its own launch instructions. Source the team's workspace overlay if required. This ESP32 repository does not contain that launch file or bridge. Obtain the exact package, launch command and map path from the Pi/ROS teammate. The ESP32 now matches their indexed distance records and normalized M commands; the Pi node must also implement the guarded neutral-then-ARM and STOP behavior in the ROS interface section before motion can work. Do not substitute a generic robot launch file.
 
 With motor power isolated, verify the bridge is the only process accessing the ESP32 port. Check that it receives indexed DIST and STATUS, sends valid `M:0,0` commands, and converts navigation velocities into normalized left/right wheel requests. Verify it can intentionally stop, reset and arm according to the interface below. Check the actual command topic name and type (often /cmd_vel; confirm in the topic list):
 ```bash
@@ -445,12 +445,14 @@ These nonzero examples describe the protocol, not a procedure to energize the ch
 
 The Pi node must send fresh commands at least 10 Hz. A missing valid command for 250 ms, an invalid command, sensor/driver failure or obstacle latches motion off. Do not resend stale ROS commands. Ordinary M commands (including zero) cannot arm or clear a latch. `STOP` immediately requests zero and latches motion off; `M:0,0` requests zero but is not a replacement for STOP on cancellation/fault.
 
-**Required Pi-side safety integration:** the partner's M command format is supported, but their node must also support the following operator-approved sequence. It is deliberately not automatic:
+**Required Pi-side safety integration: one intentional ARM per operating session.** The partner's existing zero command now replaces the separate RESET step:
 
-1. Send `STOP\n` and pause normal M traffic. Confirm that the firmware reports inhibited/latched and the verified hardware stop arrangements are available.
-2. Following intentional approval to rearm, send `RESET\n`. Wait for STATUS safety flag bit value 4 (reset ready); the output remains inhibited.
-3. Send `ARM\n` separately before the 250 ms command deadline. Confirm the latched and inhibited flags clear. ARM alone never requests motor movement.
-4. Only then resume fresh M requests. Send STOP on cancellation, shutdown or loss of valid upstream commands. After a fault or timeout, require a new intentional approval; never automatically reset/rearm.
+1. Send `STOP\n` on startup and keep all motor requests at zero. Confirm STATUS indicates latched/inhibited and the verified physical stop arrangements are available.
+2. Following intentional operator approval to start or rearm, send fresh `M:0,0\n` requests at 10 Hz or faster. Wait for STATUS safety flag bit value 4 (neutral ready). The output remains inhibited. Stop the normal command stream briefly for the ARM exchange.
+3. Send `ARM\n` separately within 250 ms of the last zero request. Confirm the latched/inhibited flags clear in STATUS; ARM alone never produces movement. If the state does not clear or commands become stale, send STOP and require renewed operator approval instead of automatically retrying.
+4. Resume fresh M requests, initially zero. Normal forward/reverse/turn requests do not need another ARM. Send STOP on cancel, slip/fault, shutdown or loss of valid upstream commands. Do not resend stale upstream commands. After any latched stop or timeout, require new intentional operator approval and repeat the neutral/ARM sequence.
+
+`RESET` remains accepted as the legacy alternative to the neutral request, but is no longer required. Neither a zero request nor a cleared fault automatically arms the chair. A zero request during an already armed session is a normal pause; it is not a latched safety stop.
 
 Every command ends in a newline. The stationary USB test does not send ARM or nonzero commands; the host tests cover the software gate. The new protocol is not backward-compatible with the previous binary Pi command format.
 
@@ -467,7 +469,7 @@ Each DIST line contains one sensor index (0 through INSTALLED_SENSORS-1) and one
 
 STATUS fields: mode, safety flags, fault flags, battery mV, feedback mask, battery in 0.1 V, M1/M2 current in 0.1 A, M1/M2 controller temperature in °C.
 
-Safety bits: 1 obstacle, 2 invalid sensor, 4 reset ready, 8 timeout, 16 no valid command/mode, 32 latched, 64 inhibited. Fault bits: 1 motor interface failure, 4 ultrasonic interface failure, 8 missing feedback. Feedback mask bits 0–4 correspond to the five readings; all valid = 31.
+Safety bits: 1 obstacle, 2 invalid sensor, 4 neutral ready (legacy reset ready), 8 timeout, 16 no valid command/mode, 32 latched, 64 inhibited. Fault bits: 1 motor interface failure, 4 ultrasonic interface failure, 8 missing feedback. Feedback mask bits 0–4 correspond to the five readings; all valid = 31.
 
 This interface does not add encoders or slip detection to the ESP32. The teammate's actual ROS node/encoder interface must be integrated and tested on the Pi. Until then wheel speed is an open-loop estimate, not feedback control.
 
