@@ -315,6 +315,15 @@ Rearm intentionally for each new test, after confirming it is safe and the previ
 
 A single movement request ends when the 250 ms command watchdog expires. Repeated identical requests can maintain it only until the absolute 1.5 s session limit; changing the pair while active stops and disarms it. Values outside +/-0.300 are rejected and stop the session. The bench target scaling now matches the partner's formula: normalized request × MAX_POWER (0.30) × 127, rounded to an integer. The +/-0.300 request cap therefore limits the output to 11/127; this is not 30% of full driver output. This change does not add the partner's ramp or change the watchdog. Physical speed is not measured, and a short pulse may not start the motor. The final firmware retains its own commissioned output scaling. Do not increase output blindly. An ACCEPTED line proves the software accepted the command; visible rotation and measured physical stopping must be checked separately. If a motor moves unexpectedly, use the independent stop and isolate motor power.
 
+**Longer single bench trial (optional).** If a 250 ms request is too short to observe, close the serial monitor and use the same flashed, approved partner bench firmware. The following host helper sends the same request about 10 times per second for one bounded trial (roughly 1.35 seconds through watchdog expiry). It requests operator confirmation, validates the bench replies, and never rearms automatically. It leaves the 250 ms firmware watchdog and 1.5 s absolute cap unchanged:
+
+```bash
+cd ~/Testing-Ultrasonics
+python3 tests/partner_bench_pulse.py /dev/ttyACM0 --motor 1
+```
+
+Use the actual port if different. Python requires pyserial (same dependency as the stationary USB test). Choose `--reverse` for negative direction or `--motor 2` for the other channel, only in separately approved trials. Confirm physical stopping before proceeding. Ctrl+C requests STOP; the independent hardware stop remains required. This helper requires the updated 11/127 partner bench, not the final firmware. Do not use two serial readers simultaneously.
+
 Do not use this test to drive the wheelchair, test a navigation goal, or bypass missing ultrasonic readings in the final code. The bench watchdog is a command timeout, not proof of physical stopping time. Once the bench test is finished, flash the root firmware again as in step 5A. The ROS node must use the final firmware's STOP/RESET/ARM sequence, not the bench ARM sequence.
 
 
