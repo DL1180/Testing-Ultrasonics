@@ -299,7 +299,7 @@ If PORT is not already set, identify the USB port with `pio device list`. This m
 
 Initially keep BENCH_MOTION_VERIFIED at 0 in partner_commands.c. Expect MOTION INHIBITED and check that ARM/M requests are rejected with the motors stationary. Before any powered bench motion, complete the independent stop, driver timeout, power, braking and fixturing checks in section 4 with the qualified team member. After approval only, use the approved bench configuration, rebuild and flash. The test also requires feedback mask 31/31 and a positive reported battery voltage; zero battery voltage or missing feedback inhibits movement.
 
-For an approved secured bench test, type ARM and press Enter, then enter one line within 3 seconds:
+For an approved secured bench test, type ARM and press Enter, then enter one line within 10 seconds (stationary while waiting):
 
 | Command | Expected request |
 |---|---|
@@ -313,7 +313,7 @@ For an approved secured bench test, type ARM and press Enter, then enter one lin
 
 Rearm intentionally for each new test, after confirming it is safe and the previous pulse stopped. Positive test direction means the driver's positive polarity; verify and record the actual wheel forward direction. Do not change motor wiring while energized. This test accepts both line formats (M: and M,) using the actual production USB parser.
 
-A single movement request ends when the 250 ms command watchdog expires. Repeated identical requests can maintain it only until the absolute 1.5 s session limit; changing the pair while active stops and disarms it. Values outside +/-0.300 are rejected and stop the session. The maximum output magnitude is 5/127, not 30% of full driver output; physical speed is not measured, and the unloaded motor may not start on a short low-output pulse. Do not increase output blindly. An ACCEPTED line proves the software accepted the command; visible rotation and measured physical stopping must be checked separately. If a motor moves unexpectedly, use the independent stop and isolate motor power.
+A single movement request ends when the 250 ms command watchdog expires. Repeated identical requests can maintain it only until the absolute 1.5 s session limit; changing the pair while active stops and disarms it. Values outside +/-0.300 are rejected and stop the session. The bench target scaling now matches the partner's formula: normalized request × MAX_POWER (0.30) × 127, rounded to an integer. The +/-0.300 request cap therefore limits the output to 11/127; this is not 30% of full driver output. This change does not add the partner's ramp or change the watchdog. Physical speed is not measured, and a short pulse may not start the motor. The final firmware retains its own commissioned output scaling. Do not increase output blindly. An ACCEPTED line proves the software accepted the command; visible rotation and measured physical stopping must be checked separately. If a motor moves unexpectedly, use the independent stop and isolate motor power.
 
 Do not use this test to drive the wheelchair, test a navigation goal, or bypass missing ultrasonic readings in the final code. The bench watchdog is a command timeout, not proof of physical stopping time. Once the bench test is finished, flash the root firmware again as in step 5A. The ROS node must use the final firmware's STOP/RESET/ARM sequence, not the bench ARM sequence.
 

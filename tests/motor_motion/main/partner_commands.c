@@ -8,8 +8,9 @@
 
 #define BENCH_MOTION_VERIFIED 0   // Default inhibits; qualified bench approval required.
 #define MAX_REQUEST_MILLI 300     // Requests outside +/- 0.300 are rejected, not clamped.
-#define OUTPUT_PER_FULL_REQUEST 15 // Same normalization as final firmware; +/-0.3 -> +/-5.
-#define ARM_WINDOW_US 3000000LL    // Waiting for first command (always stopped).
+#define PARTNER_POWER_PERCENT 30   // Partner's MAX_POWER=0.30, not full driver output.
+#define DRIVER_FULL_SCALE 127
+#define ARM_WINDOW_US 10000000LL   // Waiting for first command (always stopped).
 #define MAX_SESSION_US 1500000LL   // Absolute motion-session limit; repeats cannot extend it.
 #define WATCHDOG_MS 250           // Fresh valid command deadline while moving.
 
@@ -32,7 +33,8 @@ static void disarm(bench_t *s)
 static int16_t output_for(int16_t milli)
 {
     int32_t magnitude = milli < 0 ? -(int32_t)milli : milli;
-    int16_t level = (int16_t)((magnitude * OUTPUT_PER_FULL_REQUEST + 500) / 1000);
+    // Same target scaling as roundf(normalized * 0.30f * 127), using integers.
+    int16_t level = (int16_t)((magnitude * PARTNER_POWER_PERCENT * DRIVER_FULL_SCALE + 50000) / 100000);
     return milli < 0 ? -level : level;
 }
 
@@ -100,6 +102,8 @@ static result_t step(bench_t *s, int64_t now, bool healthy, bool sticky_stop,
 int main(void)
 {
     bench_t s = {0};
+    assert(output_for(0)==0 && output_for(100)==4 && output_for(200)==8);
+    assert(output_for(300)==11 && output_for(-300)==-11);
     pi_cmd_t arm = {.kind = PI_CMD_ARM};
     pi_cmd_t left = {.kind = PI_CMD_MOTORS, .left_milli=300};
     pi_cmd_t reverse = {.kind = PI_CMD_MOTORS, .left_milli=-300};
@@ -110,29 +114,30 @@ int main(void)
     assert(step(&s,0,false,false,false,&arm)==INTERLOCK_STOP && !s.armed);
     assert(step(&s,0,true,false,false,&left)==REJECTED && !s.a);
     assert(step(&s,0,true,false,false,&arm)==ARMED);
-    assert(step(&s,1000000,true,false,true,&left)==ACCEPTED && s.a==5 && !s.b);
+    assert(step(&s,1000000,true,false,true,&left)==ACCEPTED && s.a==11 && !s.b);
     assert(step(&s,1100000,true,false,false,&left)==ACCEPTED);
     assert(step(&s,1250000,true,false,true,&left)==WATCHDOG_STOP && !s.a && !s.armed);
     assert(step(&s,1300000,true,false,false,&left)==REJECTED);
     assert(step(&s,2000000,true,false,false,&arm)==ARMED);
-    assert(step(&s,2001000,true,false,false,&reverse)==ACCEPTED && s.a==-5);
+    assert(step(&s,2001000,true,false,false,&reverse)==ACCEPTED && s.a==-11);
     assert(step(&s,2002000,true,false,false,&right)==REJECTED && !s.a && !s.b);
     assert(step(&s,3000000,true,false,false,&arm)==ARMED);
-    assert(step(&s,3001000,true,false,false,&right)==ACCEPTED && s.b==5 && !s.a);
+    assert(step(&s,3001000,true,false,false,&right)==ACCEPTED && s.b==11 && !s.a);
     assert(step(&s,3002000,true,true,false,NULL)==STOPPED && !s.b && !s.armed);
     assert(step(&s,4000000,true,false,false,&arm)==ARMED);
-    assert(step(&s,4001000,true,false,false,&both)==ACCEPTED && s.a==5 && s.b==5);
+    assert(step(&s,4001000,true,false,false,&both)==ACCEPTED && s.a==11 && s.b==11);
     assert(step(&s,5501000,true,false,false,&both)==SESSION_STOP && !s.a && !s.b);
     assert(step(&s,6000000,true,false,false,&arm)==ARMED);
     assert(step(&s,6001000,true,false,false,&over)==REJECTED && !s.armed);
     assert(step(&s,7000000,true,false,false,&arm)==ARMED);
-    assert(step(&s,10000000,true,false,false,&left)==STOPPED && !s.armed);
-    assert(step(&s,11000000,true,false,false,&arm)==ARMED);
-    assert(step(&s,11001000,true,false,false,&both)==ACCEPTED);
-    assert(step(&s,11002000,false,false,false,NULL)==INTERLOCK_STOP && !s.a && !s.b);
-    assert(step(&s,12000000,true,false,false,&arm)==ARMED);
-    assert(step(&s,12001000,true,false,false,&both)==ACCEPTED);
-    assert(step(&s,12002000,true,false,false,&zero)==STOPPED && !s.a && !s.b);
+    assert(step(&s,7000000+ARM_WINDOW_US,true,false,false,&left)==STOPPED && !s.armed);
+    assert(step(&s,18000000,true,false,false,&arm)==ARMED);
+    // A first request after 9 s is accepted while the motor was stationary.
+    assert(step(&s,27000000,true,false,true,&both)==ACCEPTED);
+    assert(step(&s,27001000,false,false,false,NULL)==INTERLOCK_STOP && !s.a && !s.b);
+    assert(step(&s,28000000,true,false,false,&arm)==ARMED);
+    assert(step(&s,28001000,true,false,false,&both)==ACCEPTED);
+    assert(step(&s,28002000,true,false,false,&zero)==STOPPED && !s.a && !s.b);
     puts("PASS partner bench: startup, directions, arming, cap, watchdog, session limit, interlock, stop");
     return 0;
 }
@@ -167,8 +172,8 @@ void app_main(void)
     bool fault = false;
     int64_t next_motor = 0;
     report("PARTNER COMMAND BENCH; ARM then one M:left,right line; STOP to disarm.\r\n");
-    report("enable=%d max_request=0.300 max_output=5 watchdog=%dms max_session=1500ms\r\n",
-           BENCH_MOTION_VERIFIED, WATCHDOG_MS);
+    report("enable=%d max_request=0.300 max_output=%d watchdog=%dms max_session=%lldms\r\n",
+           BENCH_MOTION_VERIFIED, (int)output_for(MAX_REQUEST_MILLI), WATCHDOG_MS, MAX_SESSION_US/1000LL);
     if (!BENCH_MOTION_VERIFIED)
         report("MOTION INHIBITED: bench safety review required.\r\n");
     while (1) {
@@ -195,7 +200,7 @@ void app_main(void)
             next_motor = now + 20000;
         }
         switch (result) {
-        case ARMED: report("ARMED for first command (3s); motion still zero.\r\n"); break;
+        case ARMED: report("ARMED for first command (%llds); motion still zero.\r\n", ARM_WINDOW_US/1000000LL); break;
         case ACCEPTED: report("ACCEPTED M1=%d M2=%d; watchdog %dms\r\n", (int)s.a,(int)s.b,WATCHDOG_MS); break;
         case STOPPED: report("STOP requested; disarmed.\r\n"); break;
         case REJECTED: report("REJECTED: ARM first, within +/-0.300, no direction changes during pulse.\r\n"); break;
