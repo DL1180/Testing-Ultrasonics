@@ -5,10 +5,10 @@
 #include "freertos/FreeRTOS.h"
 #include <stddef.h>
 
-// Direct GPIO, in DIST column order: D10/D9, D5/D8, D3/D4.
+// Direct GPIO, in DIST column order: D10/D9, D3/D4, D5/D8.
 // ECHO inputs must be reduced from 5 V to 3.3 V before the ESP32.
-static const gpio_num_t trig[] = {GPIO_NUM_9, GPIO_NUM_6, GPIO_NUM_4};
-static const gpio_num_t echo[] = {GPIO_NUM_8, GPIO_NUM_7, GPIO_NUM_5};
+static const gpio_num_t trig[] = {GPIO_NUM_9, GPIO_NUM_4, GPIO_NUM_6};
+static const gpio_num_t echo[] = {GPIO_NUM_8, GPIO_NUM_5, GPIO_NUM_7};
 _Static_assert(sizeof(trig)/sizeof(trig[0]) == ULTRASONIC_SENSOR_COUNT, "TRIG count mismatch");
 _Static_assert(sizeof(echo)/sizeof(echo[0]) == ULTRASONIC_SENSOR_COUNT, "ECHO count mismatch");
 static ultrasonic_reading_t readings[ULTRASONIC_SENSOR_COUNT];

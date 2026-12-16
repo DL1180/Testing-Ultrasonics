@@ -113,13 +113,13 @@ Keep motor power disconnected while wiring or flashing. For stationary driver fe
 
 ### GPIO wiring
 
-The motor UART now uses D0/D1 (GPIO1/2), which the board owner reports are working. Do not connect ultrasonics to these pins. US1, US2 and US3 correspond to DIST0, DIST1 and DIST2. To troubleshoot intermittent Sensor 2 readings, US2 now uses GPIO6/7 (D5/D8); the former US2 pair GPIO4/5 (D3/D4) is reserved for optional US3. Confirm their physical positions with the ROS teammate. The firmware supports 1–3 sensors on this wiring plan. Before motion, validate the coverage of the installed sensors and the other safety prerequisites. The board owner has reported successful serial feedback and bench motor response on GPIO1/2. Repeat the final firmware checks below; those bench results do not prove integrated autonomous movement.
+The motor UART now uses D0/D1 (GPIO1/2), which the board owner reports are working. Do not connect ultrasonics to these pins. The previous US2/US3/US4 pairs become DIST0/DIST1/DIST2 in the output; confirm their physical positions with the ROS teammate. The firmware supports 1–3 sensors on this wiring plan. Before motion, validate the coverage of the three installed sensors and the other safety prerequisites. The board owner has reported successful serial feedback and bench motor response on GPIO1/2. Repeat the final firmware checks below; those bench results do not prove integrated autonomous movement.
 
 | Device | Signal | XIAO pin | GPIO |
 |---|---|---|---|
 | US1 | TRIG / ECHO | D10 / D9 | 9 / 8 |
-| US2 | TRIG / ECHO | D5 / D8 | 6 / 7 |
-| US3 (optional) | TRIG / ECHO | D3 / D4 | 4 / 5 |
+| US2 | TRIG / ECHO | D3 / D4 | 4 / 5 |
+| US3 | TRIG / ECHO | D5 / D8 | 6 / 7 |
 | Sabertooth | S1 (driver RX) | D0 (ESP TX) | 1 |
 | Sabertooth | S2 (driver TX) | D1 (ESP RX) | 2 |
 | Sabertooth | 0V | GND | — |
